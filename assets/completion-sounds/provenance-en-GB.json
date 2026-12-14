@@ -1,0 +1,56 @@
+{
+  "Language": "en-GB",
+  "Source": "https://kenney.nl/assets/interface-sounds",
+  "Licence": "CC0-1.0",
+  "Creator": "Kenney",
+  "Sounds": [
+    {
+      "Id": "soft",
+      "Label": "Soft Confirmation",
+      "SourceAsset": "Audio/confirmation_001.ogg",
+      "OriginalSHA256": "063564703B6094D70718A3E787A55CC9141611E4ECD6B6637F8828F79B4A8C3A",
+      "PreparedSHA256": "C0EB4DEB264E950AE23FC2DAA65D8A1CD34DA06FB4DDAE9D02948BF21E64EEF3",
+      "DurationSeconds": 0.2898541666666667
+    },
+    {
+      "Id": "clear",
+      "Label": "Clear Confirmation",
+      "SourceAsset": "Audio/confirmation_002.ogg",
+      "OriginalSHA256": "33B17A9A9A2397C62B285C52C33A907FDFFB476909C99E42DDE603F6A7A8B12C",
+      "PreparedSHA256": "F2CFF384ECE1C13BA6577A87BA46FF8A996962F8EAC9034D8E15970F898EE9BF",
+      "DurationSeconds": 0.5390208333333333
+    },
+    {
+      "Id": "warm",
+      "Label": "Warm Confirmation",
+      "SourceAsset": "Audio/confirmation_003.ogg",
+      "OriginalSHA256": "3091BF0BE0497F825769EE0733CA7BDC3BCD59BD6C6E8F2BA8F93D580FF38022",
+      "PreparedSHA256": "86A6373F9E69575D9E9A2B9E076BE4931F4001771429AC27DA1A38D107D1F988",
+      "DurationSeconds": 0.3220208333333333
+    },
+    {
+      "Id": "bright",
+      "Label": "Bright Confirmation",
+      "SourceAsset": "Audio/confirmation_004.ogg",
+      "OriginalSHA256": "568967A3D9F8A8F6AF54EA01729C4882284308F2A27D78C07FFD7EE0D6951661",
+      "PreparedSHA256": "EDB4AF22AB545E566B69272095BD6324290E8FAECED34D2ECC7EB3157EF82F66",
+      "DurationSeconds": 0.49041666666666667
+    },
+    {
+      "Id": "rise",
+      "Label": "Short Rise",
+      "SourceAsset": "Audio/maximize_003.ogg",
+      "OriginalSHA256": "DF16F25D45189F5D44D6A482AB20D5067350CA8525A9AFFA1F8CE599E31A20A5",
+      "PreparedSHA256": "A9FF0E25E383C99C46FBC97F56666BBAF50274B67ADA6C7AB05A7C5403B94D13",
+      "DurationSeconds": 0.211875
+    },
+    {
+      "Id": "lift",
+      "Label": "Gentle Lift",
+      "SourceAsset": "Audio/maximize_007.ogg",
+      "OriginalSHA256": "3400931F3F3A1E9CF253EFEF9069BCDF053EDD2234E4EE9BF88977C389943484",
+      "PreparedSHA256": "6DDFEF95E1C5E09708BCF1AB9E1C7F246AFF08AD0AD1D424FCD230D125406262",
+      "DurationSeconds": 0.182875
+    }
+  ]
+}

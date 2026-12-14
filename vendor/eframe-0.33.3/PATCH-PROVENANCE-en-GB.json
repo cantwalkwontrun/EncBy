@@ -1,0 +1,181 @@
+{
+  "Licences": [
+    {
+      "Path": "LICENSE-APACHE",
+      "SHA256": "8173D5C29B4F956D532781D2B86E4E30F83E6B7878DCE18C919451D6BA707C90"
+    },
+    {
+      "Path": "LICENSE-MIT",
+      "SHA256": "95CA92F5F8EA5231F1580B3A2A799E8260AF3114B900E1DEF5355A7F44BCF60C"
+    }
+  ],
+  "SharedRegistryModified": false,
+  "Version": "0.33.3",
+  "UpstreamMergeCommit": "https://github.com/emilk/egui/commit/cd3c38c",
+  "Package": "eframe",
+  "Language": "en-GB",
+  "OriginalSourceCommit": "44cdd653e2317d300fb8a6c9c36b03f23991e803",
+  "OriginalFiles": [
+    {
+      "Path": ".cargo_vcs_info.json",
+      "SHA256": "532CD3C7F65FA07840B9930FD47B5273304E18172FC80B6B1351BBC2957993D3"
+    },
+    {
+      "Path": ".cargo-ok",
+      "SHA256": "AFBF9D0F3560B0FD7795E81C42A0A79EE6B6FC67E064F77826AEE642CAD28D91"
+    },
+    {
+      "Path": "Cargo.lock",
+      "SHA256": "B5ADD554BBB888E29E31D463829FAFE2D94C2A84316DF53D9FE599A3361F7E4E"
+    },
+    {
+      "Path": "Cargo.toml",
+      "SHA256": "8A1D3AE11892AC4E470A6965B57CF2F5800472D2B073CF8AA3914BA243FE1DAB"
+    },
+    {
+      "Path": "Cargo.toml.orig",
+      "SHA256": "12157155CB2853BE3160220E28858EDE5D6A9B68F77BA01FBBF1FB0F3100FC1E"
+    },
+    {
+      "Path": "data/icon.png",
+      "SHA256": "31BBC7DE655CCDF16EFB6ADB9959B5C6B9318BEFA0CDAE88499B072549A55E3F"
+    },
+    {
+      "Path": "README.md",
+      "SHA256": "22B31DE0F4D7D7B7204735EEE3CA7366BDBAEADA86A20D44150A55BCCFA4027F"
+    },
+    {
+      "Path": "src/epi.rs",
+      "SHA256": "C2EEA4C758DDDAED407058BED94007C10F5576AF0F3676A6FC2013B0B9E32867"
+    },
+    {
+      "Path": "src/icon_data.rs",
+      "SHA256": "73F4E8C114C45E5DA3906446A3018CAAD6BDF2FBC2A02B823F6DF135EAF1F8E9"
+    },
+    {
+      "Path": "src/lib.rs",
+      "SHA256": "DA9C5E59722DA701A834E0139A3AE04D9715A1EA7437EEBFF08324C48AC77AB2"
+    },
+    {
+      "Path": "src/native/app_icon.rs",
+      "SHA256": "5AB4FC9DA2263A22DDBC29BC06D777A35317080DE7803111A8B22DA41009907E"
+    },
+    {
+      "Path": "src/native/epi_integration.rs",
+      "SHA256": "ACA98BE0347D59D6D7449BDBDA2CB8CAC24B0A5F851D54275CE9845BE3332BD8"
+    },
+    {
+      "Path": "src/native/event_loop_context.rs",
+      "SHA256": "EE6BC38A7F019B09FF166349A7273407F7BEB72E010532F9427507D55592BDEF"
+    },
+    {
+      "Path": "src/native/file_storage.rs",
+      "SHA256": "2C429621DEC3F945A504DCA32CA9D7621954481BBC416EE09008A7BD8D4EF536"
+    },
+    {
+      "Path": "src/native/glow_integration.rs",
+      "SHA256": "DC11C1C5C9C33B9F31104B67B30D386805A0DF7F5B4EA283EEB892DF349476A1"
+    },
+    {
+      "Path": "src/native/mod.rs",
+      "SHA256": "270082E9AC8CCEA36D062A76A7F73C812CA47EF65CC01F43790E7FC8D6593198"
+    },
+    {
+      "Path": "src/native/run.rs",
+      "SHA256": "80D913281711FD26CE85DA27CC32A48D41828204C58FC19708BE06763894B7A3"
+    },
+    {
+      "Path": "src/native/wgpu_integration.rs",
+      "SHA256": "39D9E176097231EF1B4519F241EA77F46860AE30DC81D770782EE1BD62E83154"
+    },
+    {
+      "Path": "src/native/winit_integration.rs",
+      "SHA256": "8DFF5C8AEE897C4D6D08BACB6518DC00F6BB2922A0648E39A5583CC3F70A429D"
+    },
+    {
+      "Path": "src/stopwatch.rs",
+      "SHA256": "FCBFF751FE7EAF2CFC73FAC8F5C2C2EA85AE681AEFB3C37653C316305A2E082D"
+    },
+    {
+      "Path": "src/web/app_runner.rs",
+      "SHA256": "D189A22D4BDF7254B9CAEEF848956C12BD49009136EBEE1D76AFCD542AA52FB5"
+    },
+    {
+      "Path": "src/web/backend.rs",
+      "SHA256": "FABD812CF69E3AE4EFC578BDF75DE0B4E4C94640A6C44C0002DBCFB89BC941F9"
+    },
+    {
+      "Path": "src/web/events.rs",
+      "SHA256": "DBC0AA8860D5D58B2DA5A0AFDCEE9483B54E7435A2A75DFCED784956E4E8F1DC"
+    },
+    {
+      "Path": "src/web/input.rs",
+      "SHA256": "D85CD2CC0B4EE9CF492C3319EF9B94DE07120C38AC6BB6BBC5D6F8C3653071FB"
+    },
+    {
+      "Path": "src/web/mod.rs",
+      "SHA256": "C8A40174ADA22F480471D9E7B07442B1283B1E813B24F38089E01B9DB5907F12"
+    },
+    {
+      "Path": "src/web/panic_handler.rs",
+      "SHA256": "757C56A43C2CFD9FCC0231BC7452B2296E65266E6E0031EFAD08C92212C6429A"
+    },
+    {
+      "Path": "src/web/screen_reader.rs",
+      "SHA256": "898D6110B4DDB1A72CBD13404257EE1788F577FFA2A3872EBB37CA660AD93946"
+    },
+    {
+      "Path": "src/web/storage.rs",
+      "SHA256": "2E962BFBF50DD6D7434182A8401A6D84588541FD7F6448B5CCA29764E90BC073"
+    },
+    {
+      "Path": "src/web/text_agent.rs",
+      "SHA256": "89A17F113563DE1C5724C64296078C45F55E8662B502A9EE0F84884AB44C372F"
+    },
+    {
+      "Path": "src/web/web_logger.rs",
+      "SHA256": "0BAF0AF5ECBE4C16FC068956B1D3AD9F92086137E1522CCA2F9BDE1A3277CBEC"
+    },
+    {
+      "Path": "src/web/web_painter_glow.rs",
+      "SHA256": "F6C3F79CF13065E6741F64D3B171CB2AF4E0B37E067EB89D1CABD0B7CA90A053"
+    },
+    {
+      "Path": "src/web/web_painter_wgpu.rs",
+      "SHA256": "997682C8702AED1AAB1EDB1ED6D295C333A862C150AAA0944FBCA0AD7207B81E"
+    },
+    {
+      "Path": "src/web/web_painter.rs",
+      "SHA256": "9CABEBD692DD3C8F39C27A451C6A32285B7F0819DA3305FD96C99A7C1926C76B"
+    },
+    {
+      "Path": "src/web/web_runner.rs",
+      "SHA256": "A26041E30C4319DA4564BD99AC1D5679A91019E4B5766B3AC8BBDE0B6CFEDA90"
+    }
+  ],
+  "UpstreamFix": "https://github.com/emilk/egui/pull/7905",
+  "PatchedFiles": [
+    {
+      "Path": "src/native/run.rs",
+      "SHA256": "1325E6BAABF36D4BEE3752366A5630D4CB1B1C92C6FB16C3D59E1AD197A75372"
+    },
+    {
+      "Path": "src/native/winit_integration.rs",
+      "SHA256": "1753FCEA7791FCDCFDEB8B4EE8A94C2AD4ED62CE8974E69E3B6473ADA6F7E737"
+    },
+    {
+      "Path": "src/native/glow_integration.rs",
+      "SHA256": "3377F37764EDCDF7F1EA6FBE4CB14C9F6C26628C9C003B142D65EC16846306C1"
+    },
+    {
+      "Path": "src/native/wgpu_integration.rs",
+      "SHA256": "608E2895286140713D53A4ECBBC1A73D37C43C594C1AB4CB9189499399044A2B"
+    }
+  ],
+  "Scope": "Backport the final reviewed native hidden/minimised repaint scheduling fix while retaining the 0.33 API.",
+  "CratesIoPackageSHA256": "457481173e6db5ca9fa2be93a58df8f4c7be639587aeb4853b526c6cf87db4e6",
+  "FirstFixedRelease": "0.34.0",
+  "OriginalArchiveVerified": true,
+  "ArchiveSourceFilesVerified": 33,
+  "GeneratedCacheMarkerExcluded": ".cargo-ok"
+}

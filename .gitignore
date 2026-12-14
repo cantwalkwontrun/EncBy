@@ -1,0 +1,17 @@
+/target/
+/dist/
+/dist-build-*/
+/packaging/bin/
+/packaging/obj/
+.vs/
+.idea/
+*.pdb
+*.wixpdb
+*.log
+.env
+.env.*
+/Job Storage/
+/settings-en-GB.json
+/batches/
+*.partial
+*.backup

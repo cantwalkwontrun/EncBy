@@ -1,0 +1,47 @@
+# Language: en-GB
+[package]
+name = "video-compression"
+version = "0.20.51"
+edition = "2024"
+build = "build.rs"
+
+[package.metadata]
+language = "en-GB"
+
+[dependencies]
+eframe = { version = "=0.33.3", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+rfd = "0.15"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+zeroize = "1.8"
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp",
+    "Win32_Graphics_Gdi", "Win32_UI_Accessibility", "Win32_UI_Controls",
+    "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging",
+] }
+
+# Retain the compatible API while applying the upstream hidden-window fix.
+[patch.crates-io]
+eframe = { path = "vendor/eframe-0.33.3" }
+
+[lints.rust]
+clashing_extern_declarations = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "deny", priority = -1 }
+
+[profile.release]
+opt-level = 2
+strip = true
+lto = "thin"
+
+[[bin]]
+name = "EncBy"
+path = "src/main.rs"
