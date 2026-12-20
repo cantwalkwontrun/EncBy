@@ -1038,24 +1038,28 @@ fn header_navigation(
     ui: &mut egui::Ui,
     page: Page,
     prefs: &crate::accessibility::AccessibilityPreferences,
-    display_pending: bool,
 ) -> Option<Page> {
-    let reserve = display_control_width(ui, display_pending) + 2.0 * ui.spacing().item_spacing.x;
+    let reserve = display_control_width(ui) + 2.0 * ui.spacing().item_spacing.x;
     top_navigation(ui, page, prefs, reserve)
 }
 
-fn display_control_width(ui: &egui::Ui, pending: bool) -> f32 {
-    let label = if pending {
-        "Cancel Display Off"
-    } else {
-        "Turn Off Displays"
-    };
-    let counter = if pending {
-        ui.spacing().item_spacing.x + ui.spacing().interact_size.y
-    } else {
-        0.0
-    };
-    button_width(ui, label) + POWER_ICON + ui.spacing().icon_spacing + counter + 1.0
+const DISPLAY_OFF_LABEL: &str = "Turn Off Displays";
+const CANCEL_DISPLAY_OFF_LABEL: &str = "Cancel Display Off";
+
+fn display_button_width(ui: &egui::Ui) -> f32 {
+    button_width(ui, DISPLAY_OFF_LABEL).max(button_width(ui, CANCEL_DISPLAY_OFF_LABEL))
+        + POWER_ICON
+        + ui.spacing().icon_spacing.max(ui.spacing().item_spacing.x)
+        + 1.0
+}
+
+fn display_control_width(ui: &egui::Ui) -> f32 {
+    // Reserve one digit even while idle so neither the tabs nor the click target moves.
+    display_button_width(ui) + display_countdown_width(ui)
+}
+
+fn display_countdown_width(ui: &egui::Ui) -> f32 {
+    ui.spacing().item_spacing.x + ui.text_style_height(&egui::TextStyle::Monospace)
 }
 
 fn top_navigation(
@@ -8392,12 +8396,12 @@ impl CompressionApp {
                 ui.add_enabled_ui(self.app_preferences.show_notification_icon,|ui|{
                 ui.add(Checkbox::new(&mut self.app_preferences.minimise_to_tray,"Minimise To Notification Area"));
                 ui.add(Checkbox::new(&mut self.app_preferences.close_to_tray,"Hide to notification area when clicking X"))
-                    .on_hover_text("Closing the window hides it in the notification area and keeps work running. Use Show App to restore it, or Exit to close safely.")
+                    .on_hover_text("Closing the window hides it in the notification area and keeps work running. Use Show EncBy to restore it, or Exit to close safely.")
                     .on_disabled_hover_text("Enable Show Notification-Area Icon first so the hidden window can be restored.");
             });
                 muted(
                     ui,
-                    "Click the icon to hide or restore the window. Right-click for Show App, App Settings, Open Job Reports and Exit. Pause and stop commands depend on the active job.",
+                    "Click the icon to hide or restore the window. Right-click for Show EncBy, App Settings, Open Job Reports and Exit. Pause and stop commands depend on the active job.",
                 );
                 muted(
                     ui,
@@ -8514,12 +8518,8 @@ impl CompressionApp {
                     }
                     if !self.comparison_fullscreen
                         && !compact_header(ctx)
-                        && let Some(page) = header_navigation(
-                            ui,
-                            self.page,
-                            &self.app_preferences.accessibility,
-                            self.display_off.is_pending(),
-                        )
+                        && let Some(page) =
+                            header_navigation(ui, self.page, &self.app_preferences.accessibility)
                     {
                         self.request_page(page);
                     }
@@ -14058,7 +14058,7 @@ fn display_off_control_at(
     now: std::time::Instant,
 ) -> (egui::Response, Option<String>) {
     if ui.layout().is_horizontal() {
-        let width = display_control_width(ui, request.is_pending());
+        let width = display_control_width(ui);
         if ui.available_rect_before_wrap().width() < width && ui.layout().main_wrap() {
             ui.end_row();
         }
@@ -14067,7 +14067,7 @@ fn display_off_control_at(
     ui.horizontal(|ui|{
     let armed=request.is_pending();let press=egui::Id::new("display-off-cancel-press");
     let icon=ui.id().with("monitor-off");
-    let button=egui::Button::new((egui::Atom::custom(icon,Vec2::splat(POWER_ICON)),if armed{"Cancel Display Off"}else{"Turn Off Displays"})).atom_ui(ui);
+    let button=egui::Button::new((egui::Atom::custom(icon,Vec2::splat(POWER_ICON)),if armed{CANCEL_DISPLAY_OFF_LABEL}else{DISPLAY_OFF_LABEL})).min_size(egui::vec2(display_button_width(ui),0.0)).atom_ui(ui);
     if let Some(r)=button.rect(icon){
         let c=r.center();
         let p=ui.painter();
@@ -14550,18 +14550,13 @@ mod expert_workflow_tests {
                     |ctx| {
                         egui::TopBottomPanel::top("header").show(ctx, |ui| {
                             ui.horizontal_wrapped(|ui| {
-                                header_navigation(
-                                    ui,
-                                    Page::Compression,
-                                    &Default::default(),
-                                    pending,
-                                );
+                                let right = ui.max_rect().right() - display_countdown_width(ui);
+                                header_navigation(ui, Page::Compression, &Default::default());
                                 let (off, _) = display_off_control(ui, &mut displays);
                                 assert!(screen.contains_rect(off.rect), "{width} {:?}", off.rect);
                                 assert!(
-                                    screen.right() - off.rect.right()
-                                        < if pending { 65.0 } else { 20.0 },
-                                    "{width} {:?}",
+                                    (right - off.rect.right()).abs() <= 1.0,
+                                    "{width} expected right edge {right}, got {:?}",
                                     off.rect
                                 );
                                 if width >= 860.0 {
@@ -15236,7 +15231,7 @@ mod expert_workflow_tests {
                     |ctx| {
                         egui::TopBottomPanel::top("test-navigation").show(ctx, |ui| {
                             ui.horizontal_wrapped(|ui| {
-                                if let Some(next) = header_navigation(ui, page, &prefs, false) {
+                                if let Some(next) = header_navigation(ui, page, &prefs) {
                                     page = next;
                                 }
                             });
@@ -15379,12 +15374,7 @@ mod expert_workflow_tests {
                     |ctx| {
                         egui::TopBottomPanel::top("test-header").show(ctx, |ui| {
                             ui.horizontal_wrapped(|ui| {
-                                header_navigation(
-                                    ui,
-                                    Page::Compression,
-                                    &Default::default(),
-                                    false,
-                                );
+                                header_navigation(ui, Page::Compression, &Default::default());
                                 display_off_control(ui, &mut displays);
                             });
                         });
@@ -20248,6 +20238,53 @@ mod counter_appearance_tests {
 mod power_header_appearance_tests {
     use super::*;
     #[test]
+    fn display_button_stays_in_place_through_countdown_and_cancel() {
+        let ctx = egui::Context::default();
+        crate::themes::apply(&ctx, "firefly-inspired");
+        let now = std::time::Instant::now();
+        for width in [420., 920., 1240., 2560.] {
+            let mut displays = crate::power::DisplayOffRequest::default();
+            let mut idle = egui::Rect::NOTHING;
+            for step in 0..4 {
+                if step == 1 {
+                    displays.arm(now).unwrap();
+                }
+                if step == 3 {
+                    displays.cancel();
+                }
+                let mut rect = egui::Rect::NOTHING;
+                let _ = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 600.),
+                        )),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::TopBottomPanel::top("stable-header").show(ctx, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                header_navigation(ui, Page::Compression, &Default::default());
+                                rect = display_off_control_at(
+                                    ui,
+                                    &mut displays,
+                                    now + Duration::from_secs(u64::from(step == 2)),
+                                )
+                                .0
+                                .rect;
+                            });
+                        });
+                    },
+                );
+                if step == 0 {
+                    idle = rect;
+                }
+                assert_eq!(rect, idle, "width {width}, step {step}");
+            }
+        }
+    }
+
+    #[test]
     fn display_countdown_is_right_of_button_and_shutdown_on_is_highlighted() {
         let ctx = egui::Context::default();
         let now = std::time::Instant::now();
@@ -20292,6 +20329,7 @@ mod power_header_appearance_tests {
             };
             let counter = find(expected);
             assert!(counter.pos.x >= rect.right());
+            assert!(counter.pos.x + counter.galley.size().x <= ctx.content_rect().right());
             assert!(
                 find("Shutdown: ON")
                     .galley

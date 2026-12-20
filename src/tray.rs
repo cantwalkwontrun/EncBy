@@ -792,6 +792,7 @@ mod native {
             }
         }
         placement.limit_height(menu.0);
+        let (x, y) = placement.origin(menu.1.is_some());
         unsafe {
             SetForegroundWindow(window);
         }
@@ -802,8 +803,8 @@ mod native {
             TrackPopupMenu(
                 menu.0,
                 0x100 | 0x80 | 0x02 | placement.flags,
-                placement.x,
-                placement.y,
+                x,
+                y,
                 0,
                 window,
                 ptr::null(),
@@ -858,7 +859,7 @@ mod native {
             "Resume"
         };
         [
-            (SHOW, "Show App"),
+            (SHOW, "Show EncBy"),
             (SETTINGS, "App Settings"),
             (0, ""),
             (PAUSE, pause_label),
@@ -1454,6 +1455,12 @@ mod native {
                 assert!(paint.attach(popup.0));
                 popup.1 = Some(paint);
                 let mut label = [0u16; 80];
+                let show_len =
+                    unsafe { GetMenuStringW(popup.0, SHOW as u32, label.as_mut_ptr(), 80, 0) };
+                assert_eq!(
+                    String::from_utf16_lossy(&label[..show_len as usize]),
+                    "Show EncBy"
+                );
                 let len =
                     unsafe { GetMenuStringW(popup.0, PAUSE as u32, label.as_mut_ptr(), 80, 0) };
                 assert_eq!(

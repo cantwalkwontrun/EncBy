@@ -28,7 +28,7 @@ pub struct Colours {
     divider: u32,
     selection: u32,
     selected_text: u32,
-    accent: u32,
+    icon: u32,
 }
 
 fn rgb(c: Color32) -> u32 {
@@ -44,7 +44,7 @@ impl From<Palette> for Colours {
                 |i: usize| ((a[i] as u16 * weight + b[i] as u16 * (100 - weight)) / 100) as u8;
             Color32::from_rgb(channel(0), channel(1), channel(2))
         };
-        let dim = blend(p.muted, 80);
+        let dim = blend(p.muted, 84);
         Self {
             popup: rgb(p.popup),
             text: rgb(p.text),
@@ -53,10 +53,10 @@ impl From<Palette> for Colours {
             } else {
                 p.muted
             }),
-            divider: rgb(blend(p.border, 32)),
+            divider: rgb(blend(p.border, 23)),
             selection: rgb(p.selection),
             selected_text: rgb(p.selection_text),
-            accent: rgb(if crate::themes::contrast(p.accent, p.popup) >= 3.0 {
+            icon: rgb(if crate::themes::contrast(p.accent, p.popup) >= 3.0 {
                 p.accent
             } else {
                 p.text
@@ -97,11 +97,7 @@ fn icon_mask(command: usize, side: i32) -> Vec<u8> {
             &[(7, 10), (13, 10)],
             &[(7, 14), (12, 14)],
         ],
-        EXIT => &[
-            &[(10, 3), (4, 3), (3, 4), (3, 16), (4, 17), (10, 17)],
-            &[(8, 10), (18, 10)],
-            &[(14, 6), (18, 10), (14, 14)],
-        ],
+        EXIT => &[&[(5, 5), (15, 15)], &[(15, 5), (5, 15)]],
         _ => return Vec::new(),
     };
     let scale = side as f32 / 20.;
@@ -169,6 +165,7 @@ pub(super) struct Paint {
     font: HFONT,
     background: HBRUSH,
     inset: i32,
+    corner_diameter: i32,
     icon_size: i32,
     text_inset: i32,
     rows: Vec<Row>,
@@ -232,7 +229,7 @@ impl Placement {
 
     fn within(point: POINT, work: RECT, dpi: u32) -> Self {
         // The tray callback and the work area are both in screen pixels.
-        const GAP: i32 = 10;
+        const GAP: i32 = 7;
         let axis = |value: i32, lo: i32, hi: i32| {
             let inset = GAP.min((hi - lo).max(0) / 2);
             value.clamp(lo + inset, (hi - inset).max(lo + inset))
@@ -256,6 +253,24 @@ impl Placement {
             flags,
             max_height,
         }
+    }
+
+    pub(super) fn origin(&self, themed: bool) -> (i32, i32) {
+        // TrackPopupMenu aligns the full window. Align the visible edge of
+        // the clipped popup instead. Native high-contrast menus keep their frame.
+        let shift = |flag| {
+            if !themed {
+                0
+            } else if self.flags & flag != 0 {
+                FRAME_TRIM
+            } else {
+                -FRAME_TRIM
+            }
+        };
+        (
+            self.x + shift(TPM_RIGHTALIGN),
+            self.y + shift(TPM_BOTTOMALIGN),
+        )
     }
 
     pub(super) fn limit_height(&self, menu: isize) {
@@ -375,9 +390,10 @@ impl Paint {
                 colours,
                 font: CreateFontIndirectW(&metrics.lfMenuFont),
                 background: CreateSolidBrush(colours.popup),
-                inset: px(16),
-                icon_size: px(20),
-                text_inset: px(48),
+                inset: px(13),
+                corner_diameter: px(22),
+                icon_size: px(18),
+                text_inset: px(43),
                 rows: Vec::with_capacity(entries.len()),
                 rounded: Cell::new(false),
             };
@@ -394,7 +410,7 @@ impl Paint {
                 let label: Vec<_> = caption.replace("&&", "&").encode_utf16().collect();
                 let mut size = RECT::default();
                 let (width, height) = if id == 0 {
-                    (0, px(7))
+                    (0, px(9))
                 } else {
                     ok &= DrawTextW(
                         dc,
@@ -404,8 +420,8 @@ impl Paint {
                         DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
                     ) != 0;
                     (
-                        (size.right + paint.text_inset + paint.inset).max(px(210)),
-                        px(36).max(size.bottom + px(12)),
+                        (size.right + paint.text_inset + paint.inset).max(px(254)),
+                        px(34).max(size.bottom + px(12)),
                     )
                 };
                 let padding_top = if index == 0 { px(4) } else { 0 };
@@ -477,7 +493,7 @@ impl Paint {
             if width <= 0 || height <= 0 {
                 return;
             }
-            let region = popup_region(width, height, self.inset);
+            let region = popup_region(width, height, self.corner_diameter);
             if !region.is_null() {
                 // SetWindowRgn may synchronously dispatch another paint. On
                 // success Windows owns the region for the popup's lifetime.
@@ -510,7 +526,7 @@ impl Paint {
             bottom: rect.bottom - row.padding_bottom,
             ..rect
         };
-        let unit = (self.inset / 8).max(1);
+        let unit = (self.inset / 6).max(1);
         if row.label.is_empty() {
             let y = (rect.top + rect.bottom) / 2;
             fill(
@@ -557,7 +573,7 @@ impl Paint {
                 let ink = if selected || disabled {
                     foreground
                 } else {
-                    c.accent
+                    c.icon
                 };
                 let pixels = tint(&row.icon, ink, if selected { c.selection } else { c.popup });
                 // SAFETY: pixels is a top-down, tightly packed side x side BGRA
@@ -599,9 +615,22 @@ impl Paint {
     }
 }
 
+// Windows draws a one-pixel outline outside the owner-drawn rows, even
+// when MIM_BACKGROUND is set. Crop only that outline in physical pixels.
+const FRAME_TRIM: i32 = 1;
+
 fn popup_region(width: i32, height: i32, diameter: i32) -> HRGN {
     // GDI excludes the final row and column of a rounded rectangle.
-    unsafe { CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter) }
+    unsafe {
+        CreateRoundRectRgn(
+            FRAME_TRIM,
+            FRAME_TRIM,
+            width + 1 - FRAME_TRIM,
+            height + 1 - FRAME_TRIM,
+            diameter,
+            diameter,
+        )
+    }
 }
 
 // TrackPopupMenu runs a nested message pump on the icon thread. Keep its
@@ -732,7 +761,7 @@ mod tests {
                 } else if id == hover {
                     paint.colours.selected_text
                 } else {
-                    paint.colours.accent
+                    paint.colours.icon
                 };
                 let [r, g, b, _] = foreground.to_le_bytes();
                 let y = top
@@ -757,7 +786,7 @@ mod tests {
     }
 
     #[test]
-    fn popup_region_clips_only_corners_and_preserves_the_full_bounds() {
+    fn popup_region_removes_the_native_outline_and_rounds_all_corners() {
         for dpi in [96, 120, 144, 192] {
             let paint = Paint::for_dpi(
                 TrayState::default().colours,
@@ -769,10 +798,16 @@ mod tests {
             let height = paint.rows.iter().map(|r| r.height).sum::<u32>() as i32;
             // SAFETY: This test owns the region and never passes it to Windows for adoption.
             unsafe {
-                let region = popup_region(width, height, paint.inset);
+                let region = popup_region(width, height, paint.corner_diameter);
                 assert!(!region.is_null());
-                for x in [0, width - 1] {
-                    for y in [0, height - 1] {
+                let mut bounds = RECT::default();
+                assert_eq!(GetRgnBox(region, &mut bounds), COMPLEXREGION);
+                assert_eq!(
+                    (bounds.left, bounds.top, bounds.right, bounds.bottom),
+                    (1, 1, width - 1, height - 1)
+                );
+                for x in [1, width - 2] {
+                    for y in [1, height - 2] {
                         assert_eq!(PtInRegion(region, x, y), 0);
                         assert_ne!(PtInRegion(region, width / 2, y), 0);
                         assert_ne!(PtInRegion(region, x, height / 2), 0);
@@ -784,10 +819,10 @@ mod tests {
     }
 
     #[test]
-    fn menu_keeps_ten_screen_pixels_clear_at_every_scale() {
+    fn menu_keeps_seven_screen_pixels_clear_at_every_scale() {
         for left in [-1920, 0, 1920] {
             for dpi in [96, 120, 144, 192] {
-                let gap = 10;
+                let gap = 7;
                 let work = RECT {
                     left,
                     top: -200,
@@ -804,6 +839,10 @@ mod tests {
                 );
                 assert_eq!((menu.x, menu.y), (work.right - gap, work.bottom - gap));
                 assert_eq!(menu.flags, TPM_RIGHTALIGN | TPM_BOTTOMALIGN);
+                assert_eq!(menu.origin(false), (menu.x, menu.y));
+                let (x, y) = menu.origin(true);
+                assert_eq!(work.right - (x - FRAME_TRIM), 7);
+                assert_eq!(work.bottom - (y - FRAME_TRIM), 7);
                 assert_eq!(menu.y - menu.max_height as i32, work.top + gap);
             }
         }
@@ -833,7 +872,7 @@ mod tests {
                     anchor_to_taskbar(&mut point, &mut work, bar);
                     let menu = Placement::within(point, work, dpi);
                     assert_eq!(menu.x, left + 2370);
-                    assert_eq!(bar.top - menu.y, 10);
+                    assert_eq!(bar.top - menu.y, 7);
                     assert_eq!(menu.flags, TPM_BOTTOMALIGN | TPM_RIGHTALIGN);
                 }
             }
@@ -855,12 +894,12 @@ mod tests {
                     ..screen
                 },
                 POINT { x: 1100, y: 12 },
-                (1100, 58, TPM_RIGHTALIGN),
+                (1100, 55, TPM_RIGHTALIGN),
             ),
             (
                 RECT { top: 752, ..screen },
                 POINT { x: 100, y: 765 },
-                (100, 742, TPM_BOTTOMALIGN),
+                (100, 745, TPM_BOTTOMALIGN),
             ),
             (
                 RECT {
@@ -868,7 +907,7 @@ mod tests {
                     ..screen
                 },
                 POINT { x: 12, y: 600 },
-                (74, 600, TPM_BOTTOMALIGN),
+                (71, 600, TPM_BOTTOMALIGN),
             ),
             (
                 RECT {
@@ -876,7 +915,7 @@ mod tests {
                     ..screen
                 },
                 POINT { x: 1170, y: 120 },
-                (1126, 120, TPM_RIGHTALIGN),
+                (1129, 120, TPM_RIGHTALIGN),
             ),
         ] {
             let mut work = screen;
@@ -885,6 +924,24 @@ mod tests {
             let menu = Placement::within(point, work, 96);
             assert_eq!((menu.x, menu.y, menu.flags), expected);
         }
+    }
+
+    #[test]
+    fn tray_follows_the_selected_palette_including_custom_themes() {
+        let ctx = eframe::egui::Context::default();
+        let custom = crate::themes::CustomTheme::from_builtin("custom-test", "Test", "forest-dark");
+        for name in ["firefly-inspired", "midnight-blue", &custom.id] {
+            crate::themes::apply_saved(&ctx, name, std::slice::from_ref(&custom));
+            let palette = crate::themes::current(&ctx);
+            let colours = Colours::from(palette);
+            assert_eq!(colours.popup, rgb(palette.popup));
+            assert_eq!(colours.icon, rgb(palette.accent));
+            assert_eq!(colours.selection, rgb(palette.selection));
+            assert_eq!(colours.selected_text, rgb(palette.selection_text));
+        }
+        let mut low_contrast = crate::themes::current(&ctx);
+        low_contrast.accent = low_contrast.popup;
+        assert_eq!(Colours::from(low_contrast).icon, rgb(low_contrast.text));
     }
 
     #[test]

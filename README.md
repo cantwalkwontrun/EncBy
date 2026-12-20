@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.54/EncBy-0.20.54-setup-x64.msi"><strong>Download Windows installer</strong></a> ·
-  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.54/EncBy-0.20.54-portable-x64.zip">Portable ZIP</a> ·
-  <a href="https://github.com/cantwalkwontrun/EncBy/releases/tag/v0.20.54">Release notes</a> ·
+  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.55/EncBy-0.20.55-setup-x64.msi"><strong>Download Windows installer</strong></a> ·
+  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.55/EncBy-0.20.55-portable-x64.zip">Portable ZIP</a> ·
+  <a href="https://github.com/cantwalkwontrun/EncBy/releases/tag/v0.20.55">Release notes</a> ·
   <a href="./LICENSE">MIT licence</a>
 </p>
 
@@ -30,10 +30,10 @@ EncBy is a Windows x64 desktop app built in Rust. It uses FFmpeg and FFprobe to 
 4. Drop files or folders into **Compression**, or use **Choose Videos** or **Choose Folders**. Select a file-handling mode, then use **Analysis** to test your choices before starting the batch.
 5. Follow the active file and overall progress in the queue. Check the skipped list and review any held files when the run ends.
 
-The Windows packages are unsigned. To check your download, compare the hash from PowerShell with the matching line in [SHA256SUMS.txt](https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.54/SHA256SUMS.txt).
+The Windows packages are unsigned. To check your download, compare the hash from PowerShell with the matching line in [SHA256SUMS.txt](https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.55/SHA256SUMS.txt).
 
 ```powershell
-Get-FileHash .\EncBy-0.20.54-setup-x64.msi -Algorithm SHA256
+Get-FileHash .\EncBy-0.20.55-setup-x64.msi -Algorithm SHA256
 ```
 
 ## Compression
@@ -136,7 +136,7 @@ Use a Windows x64 developer shell with Rust MSVC, Cargo, Rustfmt, Clippy, the Wi
 ```powershell
 git clone https://github.com/cantwalkwontrun/EncBy.git
 Set-Location EncBy
-git switch --detach v0.20.54
+git switch --detach v0.20.55
 .\Build.ps1 -Check
 cargo test --locked
 .\Build.ps1
