@@ -1,7 +1,8 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="EncBy" Manufacturer="EncBy contributors" Version="$(var.AppVersion)" Language="1033"
            UpgradeCode="6E0AB2D5-18BD-448D-9D04-E62B3D36C06F" Scope="perUser" InstallerVersion="500">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of EncBy is installed." Schedule="afterInstallInitialize" />
+    <!-- Rebuilt three-part releases must replace the previous MSI registration. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of EncBy is installed." Schedule="afterInstallInitialize" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <Icon Id="EncBy.ico" SourceFile="$(var.Payload)\EncBy.ico" />
     <Property Id="ARPPRODUCTICON" Value="EncBy.ico" />

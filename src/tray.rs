@@ -921,13 +921,18 @@ mod native {
         }
     }
 
+    pub(super) fn on_tray_thread(window: Handle) -> bool {
+        // SAFETY: Both queries return thread IDs without retaining the handle.
+        unsafe { GetWindowThreadProcessId(window, ptr::null_mut()) == GetCurrentThreadId() }
+    }
+
     unsafe extern "system" fn window_procedure(
         window: Handle,
         message: u32,
         wparam: usize,
         lparam: isize,
     ) -> isize {
-        if wparam == 0 && unsafe { menu::handle_message(message, lparam) } {
+        if unsafe { menu::handle_message(message, wparam, lparam) } {
             return 1;
         }
         if message == WM_NCCREATE {
@@ -1472,9 +1477,9 @@ mod native {
                 };
                 let data = ptr::from_mut(&mut size) as isize;
                 menu::during_popup(popup.1.clone(), || {
-                    assert!(unsafe { menu::handle_message(WM_MEASUREITEM, data) });
+                    assert!(unsafe { menu::handle_message(WM_MEASUREITEM, 0, data) });
                 });
-                assert!(!unsafe { menu::handle_message(WM_MEASUREITEM, data) });
+                assert!(!unsafe { menu::handle_message(WM_MEASUREITEM, 0, data) });
                 assert!(size.itemWidth > previous && size.itemHeight >= 30 * dpi / 96);
                 previous = size.itemWidth;
             }

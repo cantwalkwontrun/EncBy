@@ -4,9 +4,13 @@
 use super::native::{EXIT, PAUSE, REPORTS, RESUME, SETTINGS, SHOW, STOP};
 use crate::themes::Palette;
 use eframe::egui::{Color32, pos2};
-use std::{cell::RefCell, ptr, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    ptr,
+    rc::Rc,
+};
 use windows_sys::Win32::{
-    Foundation::{POINT, RECT},
+    Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::*,
     UI::{
         Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
@@ -168,6 +172,7 @@ pub(super) struct Paint {
     icon_size: i32,
     text_inset: i32,
     rows: Vec<Row>,
+    rounded: Cell<bool>,
 }
 impl Drop for Paint {
     fn drop(&mut self) {
@@ -233,9 +238,10 @@ impl Placement {
     }
 
     fn within(point: POINT, work: RECT, dpi: u32) -> Self {
-        let gap = (12 * dpi.clamp(96, 768) as i32 + 48) / 96;
+        // The tray callback and the work area are both in screen pixels.
+        const GAP: i32 = 10;
         let axis = |value: i32, lo: i32, hi: i32| {
-            let inset = gap.min((hi - lo).max(0) / 2);
+            let inset = GAP.min((hi - lo).max(0) / 2);
             value.clamp(lo + inset, (hi - inset).max(lo + inset))
         };
         let x = axis(point.x, work.left, work.right);
@@ -249,7 +255,7 @@ impl Placement {
         if above > below {
             flags |= TPM_BOTTOMALIGN;
         }
-        let max_height = (above.max(below) - gap).max(1) as u32;
+        let max_height = (above.max(below) - GAP).max(1) as u32;
         Self {
             x,
             y,
@@ -348,6 +354,7 @@ impl Paint {
                 icon_size: px(20),
                 text_inset: px(48),
                 rows: Vec::with_capacity(entries.len()),
+                rounded: Cell::new(false),
             };
             if paint.font.is_null() || paint.background.is_null() {
                 return None;
@@ -422,6 +429,40 @@ impl Paint {
             };
             unsafe { SetMenuItemInfoW(menu, index as u32, 1, &item) != 0 }
         })
+    }
+
+    fn round_popup(&self, window: HWND) {
+        if window.is_null() || self.rounded.get() {
+            return;
+        }
+        let mut rect = RECT::default();
+        let mut name = [0u16; 16];
+        // SAFETY: Only shape the native popup on this tray thread. The drawing
+        // DC can also be a memory DC, in which case WM_ENTERIDLE supplies the HWND.
+        unsafe {
+            if !super::native::on_tray_thread(window as isize)
+                || GetClassNameW(window, name.as_mut_ptr(), name.len() as i32) != 6
+                || !name[..6].iter().copied().eq("#32768".encode_utf16())
+                || GetWindowRect(window, &mut rect) == 0
+            {
+                return;
+            }
+            let width = rect.right - rect.left;
+            let height = rect.bottom - rect.top;
+            if width <= 0 || height <= 0 {
+                return;
+            }
+            let region = popup_region(width, height, self.inset);
+            if !region.is_null() {
+                // SetWindowRgn may synchronously dispatch another paint. On
+                // success Windows owns the region for the popup's lifetime.
+                self.rounded.set(true);
+                if SetWindowRgn(window, region, 1) == 0 {
+                    self.rounded.set(false);
+                    DeleteObject(region);
+                }
+            }
+        }
     }
 
     fn draw(&self, row: &Row, item: &DRAWITEMSTRUCT) -> bool {
@@ -533,6 +574,11 @@ impl Paint {
     }
 }
 
+fn popup_region(width: i32, height: i32, diameter: i32) -> HRGN {
+    // GDI excludes the final row and column of a rounded rectangle.
+    unsafe { CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter) }
+}
+
 // TrackPopupMenu runs a nested message pump on the icon thread. Keep its
 // drawing snapshot independent of updates to the live worker state.
 thread_local! {
@@ -547,8 +593,14 @@ pub(super) fn during_popup<T>(paint: Option<Rc<Paint>>, popup: impl FnOnce() -> 
 }
 
 /// The caller forwards only system menu messages from the native window procedure.
-pub(super) unsafe fn handle_message(message: u32, data: isize) -> bool {
-    if data == 0 || !matches!(message, WM_MEASUREITEM | WM_DRAWITEM) {
+pub(super) unsafe fn handle_message(message: u32, kind: usize, data: isize) -> bool {
+    if message == WM_ENTERIDLE && kind == MSGF_MENU as usize {
+        if let Some(paint) = ACTIVE.with_borrow(Clone::clone) {
+            paint.round_popup(data as HWND);
+        }
+        return false;
+    }
+    if kind != 0 || data == 0 || !matches!(message, WM_MEASUREITEM | WM_DRAWITEM) {
         return false;
     }
     let Some(paint) = ACTIVE.with_borrow(Clone::clone) else {
@@ -568,7 +620,12 @@ pub(super) unsafe fn handle_message(message: u32, data: isize) -> bool {
         true
     } else {
         let item = unsafe { &*(data as *const DRAWITEMSTRUCT) };
-        item.CtlType == ODT_MENU && row(item.itemData).is_some_and(|r| paint.draw(r, item))
+        item.CtlType == ODT_MENU
+            && row(item.itemData).is_some_and(|r| {
+                // SAFETY: Windows supplies the DC for this owner-draw notification.
+                paint.round_popup(unsafe { WindowFromDC(item.hDC) });
+                paint.draw(r, item)
+            })
     }
 }
 
@@ -675,9 +732,37 @@ mod tests {
     }
 
     #[test]
-    fn menu_keeps_a_scaled_gap_above_the_taskbar_on_either_monitor() {
+    fn popup_region_clips_only_corners_and_preserves_the_full_bounds() {
+        for dpi in [96, 120, 144, 192] {
+            let paint = Paint::for_dpi(
+                TrayState::default().colours,
+                dpi,
+                entries(&TrayState::default()),
+            )
+            .unwrap();
+            let width = paint.rows.iter().map(|r| r.width).max().unwrap() as i32;
+            let height = paint.rows.iter().map(|r| r.height).sum::<u32>() as i32;
+            // SAFETY: This test owns the region and never passes it to Windows for adoption.
+            unsafe {
+                let region = popup_region(width, height, paint.inset);
+                assert!(!region.is_null());
+                for x in [0, width - 1] {
+                    for y in [0, height - 1] {
+                        assert_eq!(PtInRegion(region, x, y), 0);
+                        assert_ne!(PtInRegion(region, width / 2, y), 0);
+                        assert_ne!(PtInRegion(region, x, height / 2), 0);
+                    }
+                }
+                assert_ne!(DeleteObject(region), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn menu_keeps_ten_screen_pixels_clear_at_every_scale() {
         for left in [-1920, 0, 1920] {
-            for (dpi, gap) in [(96, 12), (120, 15), (144, 18), (192, 24)] {
+            for dpi in [96, 120, 144, 192] {
+                let gap = 10;
                 let work = RECT {
                     left,
                     top: -200,
@@ -714,12 +799,12 @@ mod tests {
                     ..screen
                 },
                 POINT { x: 1100, y: 12 },
-                (1100, 60, TPM_RIGHTALIGN),
+                (1100, 58, TPM_RIGHTALIGN),
             ),
             (
                 RECT { top: 752, ..screen },
                 POINT { x: 100, y: 765 },
-                (100, 740, TPM_BOTTOMALIGN),
+                (100, 742, TPM_BOTTOMALIGN),
             ),
             (
                 RECT {
@@ -727,7 +812,7 @@ mod tests {
                     ..screen
                 },
                 POINT { x: 12, y: 600 },
-                (76, 600, TPM_BOTTOMALIGN),
+                (74, 600, TPM_BOTTOMALIGN),
             ),
             (
                 RECT {
@@ -735,7 +820,7 @@ mod tests {
                     ..screen
                 },
                 POINT { x: 1170, y: 120 },
-                (1124, 120, TPM_RIGHTALIGN),
+                (1126, 120, TPM_RIGHTALIGN),
             ),
         ] {
             let mut work = screen;
