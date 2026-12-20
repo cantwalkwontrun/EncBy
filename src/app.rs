@@ -7900,6 +7900,12 @@ impl CompressionApp {
         }
     }
 
+    pub(crate) fn set_update_session(&mut self, session: crate::updates::Session) {
+        if self.preferences.enabled && self.preferences.writable {
+            self.updates.enable(session);
+        }
+    }
+
     pub fn set_primary_instance(&mut self, primary: Option<crate::instance::Primary>) {
         self.primary_instance = primary;
     }
@@ -8266,7 +8272,8 @@ impl CompressionApp {
                 {
                     self.open_welcome();
                 }
-                self.updates.show(ui);
+                self.updates
+                    .show(ui, &mut self.app_preferences.automatic_updates);
                 ui.add_space(8.);
                 self.media_tools.disc_settings_ui(ui);
                 ui.separator();
@@ -8281,7 +8288,8 @@ impl CompressionApp {
                 );
             }
             AppSettingsTab::About => {
-                self.updates.show(ui);
+                self.updates
+                    .show(ui, &mut self.app_preferences.automatic_updates);
                 if crate::about::show(ui) {
                     actions.push(Action::Licences);
                 }
@@ -13030,7 +13038,7 @@ impl eframe::App for CompressionApp {
         self.comparison_player.stop();
         self.media_tools.stop_preview();
         self.watched_folders.stop();
-        let _ = self.media_tools.save_draft();
+        let draft_saved = self.media_tools.save_draft().is_ok();
         self.save_preferences(true);
         self.tray = None;
         if !self.controller.is_busy() {
@@ -13043,6 +13051,13 @@ impl eframe::App for CompressionApp {
                     self.log(format!("Integrity cleanup retained working data: {error}"));
                 }
             }
+        }
+        if draft_saved
+            && !self.is_busy()
+            && self.preferences.warning.is_none()
+            && self.preferences.saved == self.preferences.observed
+        {
+            self.updates.on_exit(self.app_preferences.automatic_updates);
         }
     }
 
@@ -13219,6 +13234,8 @@ impl eframe::App for CompressionApp {
         self.sync_display_off(ctx);
         self.sync_power(ctx);
         self.setup.poll();
+        self.updates
+            .poll(ctx, self.app_preferences.automatic_updates);
         self.comparison_gui_test(ctx);
         if self.hidden_to_tray {
             let needs_attention = !closing_to_tray

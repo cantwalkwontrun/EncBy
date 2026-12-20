@@ -48,6 +48,7 @@ impl Default for SetupPreferences {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct AppPreferences {
+    pub automatic_updates: bool,
     pub allow_multiple_instances: bool,
     pub show_notification_icon: bool,
     pub minimise_to_tray: bool,
@@ -76,6 +77,7 @@ pub struct AppPreferences {
 impl Default for AppPreferences {
     fn default() -> Self {
         Self {
+            automatic_updates: false,
             allow_multiple_instances: false,
             show_notification_icon: true,
             minimise_to_tray: false,

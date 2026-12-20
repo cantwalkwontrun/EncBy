@@ -1,7 +1,7 @@
 # Language: en-GB
 [package]
 name = "video-compression"
-version = "0.20.51"
+version = "0.20.52"
 edition = "2024"
 build = "build.rs"
 

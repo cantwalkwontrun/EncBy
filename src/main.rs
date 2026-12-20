@@ -324,6 +324,23 @@ fn main() -> eframe::Result {
             }
         }
     };
+    let update_session = if isolated
+        || instance_test
+        || std::env::var_os("VIDEO_COMPRESSION_PREFERENCES_ROOT").is_some()
+    {
+        None
+    } else {
+        match updates::session() {
+            Ok(session) => session,
+            Err(error) => {
+                rfd::MessageDialog::new()
+                    .set_title("EncBy · Updates")
+                    .set_description(error)
+                    .show();
+                return Ok(());
+            }
+        }
+    };
     let primary = if isolated {
         None
     } else {
@@ -364,6 +381,9 @@ fn main() -> eframe::Result {
                 app.open_welcome();
             }
             app.set_primary_instance(primary);
+            if let Some(session) = update_session {
+                app.set_update_session(session);
+            }
             if let Some((settings, root)) = gui_test {
                 app.enable_gui_sample_test(settings, root);
             }

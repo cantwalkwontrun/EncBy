@@ -65,6 +65,10 @@ build folder contains internal WiX build files. Keep it private.
   does not receive later queue progress.
 - Uninstall the MSI from Windows Installed apps. The profile and job
   storage remain. Never delete job storage while originals await return.
-- Check for Updates requests the latest stable GitHub release only on
-  demand. Confirm the release owner and repository in src/updates.rs
-  before publishing.
+- Check for Updates uses the latest stable GitHub release. MSI users can
+  opt in to automatic downloads and installation at clean exit. Keep the
+  release tag, x64 MSI filename, upgrade code and GitHub SHA-256 asset
+  digest consistent with src/updates.rs and assets/Install-Update.ps1.
+- Run `.\tests\update-handoff.ps1 -OldExe <previous-exe> -Msi <new-msi>`
+  in PowerShell 7. The test reads the previous binary's version, checks a
+  temporary copy of the new MSI and substitutes a stub for msiexec.

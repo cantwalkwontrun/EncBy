@@ -1,8 +1,9 @@
 // Language: en-GB
 //! Paint native notification menus without changing command routing, item
 //! names, keyboard navigation or Windows' high-contrast behaviour.
+use super::native::{EXIT, PAUSE, REPORTS, RESUME, SETTINGS, SHOW, STOP};
 use crate::themes::Palette;
-use eframe::egui::Color32;
+use eframe::egui::{Color32, pos2};
 use std::{cell::RefCell, ptr, rc::Rc};
 use windows_sys::Win32::{
     Foundation::{POINT, RECT},
@@ -48,10 +49,14 @@ impl From<Palette> for Colours {
             } else {
                 p.muted
             }),
-            divider: rgb(blend(p.border, 65)),
+            divider: rgb(blend(p.border, 32)),
             selection: rgb(p.selection),
             selected_text: rgb(p.selection_text),
-            accent: rgb(p.accent),
+            accent: rgb(if crate::themes::contrast(p.accent, p.popup) >= 3.0 {
+                p.accent
+            } else {
+                p.text
+            }),
         }
     }
 }
@@ -61,7 +66,95 @@ impl Default for Colours {
     }
 }
 
+// Round-ended strokes on a 20-unit grid. Map by command so changing a caption
+// or moving an action never changes its icon.
+fn icon_mask(command: usize, side: i32) -> Vec<u8> {
+    #[rustfmt::skip]
+    let paths: &[&[(u8, u8)]] = match command {
+        SHOW => &[
+            &[(4, 3), (16, 3), (18, 5), (18, 15), (16, 17), (4, 17), (2, 15), (2, 5), (4, 3)],
+            &[(2, 7), (18, 7)],
+            &[(7, 7), (7, 17)],
+        ],
+        SETTINGS => &[
+            &[(3, 6), (6, 6)],
+            &[(10, 6), (17, 6)],
+            &[(6, 5), (7, 4), (9, 4), (10, 5), (10, 7), (9, 8), (7, 8), (6, 7), (6, 5)],
+            &[(3, 14), (10, 14)],
+            &[(14, 14), (17, 14)],
+            &[(10, 13), (11, 12), (13, 12), (14, 13), (14, 15), (13, 16), (11, 16), (10, 15), (10, 13)],
+        ],
+        PAUSE => &[&[(7, 4), (7, 16)], &[(13, 4), (13, 16)]],
+        RESUME => &[&[(5, 3), (16, 10), (5, 17), (5, 3)]],
+        STOP => &[&[(5, 4), (15, 4), (16, 5), (16, 15), (15, 16), (5, 16), (4, 15), (4, 5), (5, 4)]],
+        REPORTS => &[
+            &[(4, 3), (5, 2), (12, 2), (16, 6), (16, 17), (15, 18), (5, 18), (4, 17), (4, 3)],
+            &[(11, 2), (11, 7), (16, 7)],
+            &[(7, 10), (13, 10)],
+            &[(7, 14), (12, 14)],
+        ],
+        EXIT => &[
+            &[(10, 3), (4, 3), (3, 4), (3, 16), (4, 17), (10, 17)],
+            &[(8, 10), (18, 10)],
+            &[(14, 6), (18, 10), (14, 14)],
+        ],
+        _ => return Vec::new(),
+    };
+    let scale = side as f32 / 20.;
+    let radius = scale * if command == PAUSE { 1.2 } else { 0.82 };
+    let point = |(x, y): (u8, u8)| pos2(x as f32 * scale, y as f32 * scale);
+    let mut mask = vec![0u8; (side * side) as usize];
+    for segment in paths.iter().flat_map(|p| p.windows(2)) {
+        let a = point(segment[0]);
+        let line = point(segment[1]) - a;
+        let len_sq = line.length_sq();
+        for (i, alpha) in mask.iter_mut().enumerate() {
+            let pixel = pos2(
+                (i as i32 % side) as f32 + 0.5,
+                (i as i32 / side) as f32 + 0.5,
+            );
+            let t = ((pixel - a).dot(line) / len_sq).clamp(0., 1.);
+            let distance = pixel.distance(a + line * t);
+            // One physical pixel of antialiasing at any display scale.
+            *alpha = (*alpha).max(((radius + 0.5 - distance) * 255.).round() as u8);
+        }
+    }
+    mask
+}
+
+fn bitmap_info(width: i32, height: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+// Windows colours are COLORREF (R,G,B,0), but a 32-bit DIB is B,G,R,0.
+fn tint(mask: &[u8], ink: u32, background: u32) -> Vec<[u8; 4]> {
+    let ink = ink.to_le_bytes();
+    let bg = background.to_le_bytes();
+    mask.iter()
+        .map(|&coverage| {
+            let a = u32::from(coverage);
+            let channel = |i: usize| {
+                ((u32::from(ink[i]) * a + u32::from(bg[i]) * (255 - a) + 127) / 255) as u8
+            };
+            [channel(2), channel(1), channel(0), 0]
+        })
+        .collect()
+}
+
 struct Row {
+    padding_top: i32,
+    padding_bottom: i32,
+    icon: Vec<u8>,
     label: Vec<u16>,
     width: u32,
     height: u32,
@@ -72,6 +165,8 @@ pub(super) struct Paint {
     font: HFONT,
     background: HBRUSH,
     inset: i32,
+    icon_size: i32,
+    text_inset: i32,
     rows: Vec<Row>,
 }
 impl Drop for Paint {
@@ -88,19 +183,122 @@ impl Drop for Paint {
     }
 }
 
+/// Use the same monitor for layout and drawing, including native fallback menus.
+pub(super) struct Placement {
+    pub x: i32,
+    pub y: i32,
+    pub flags: u32,
+    pub dpi: u32,
+    max_height: u32,
+}
+
+impl Placement {
+    pub(super) fn at(x: i32, y: i32) -> Self {
+        let point = POINT { x, y };
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let (mut dpi, mut vertical) = (0, 0);
+        // SAFETY: The monitor and window are borrowed. Win32 writes only to
+        // the sized local structures and buffers passed to each call.
+        unsafe {
+            let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+            if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut vertical) != 0 {
+                dpi = GetDpiForSystem();
+            }
+            if GetMonitorInfoW(monitor, &mut info) == 0 {
+                return Self {
+                    x,
+                    y,
+                    dpi,
+                    flags: 0,
+                    max_height: 0,
+                };
+            }
+            // An auto-hidden taskbar can overlap rcWork while it is raised.
+            let window = GetAncestor(WindowFromPoint(point), GA_ROOT);
+            let mut name = [0u16; 64];
+            let len = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
+            let mut bar = RECT::default();
+            if matches!(
+                String::from_utf16_lossy(&name[..len as usize]).as_str(),
+                "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            ) && GetWindowRect(window, &mut bar) != 0
+            {
+                exclude_taskbar(&mut info.rcWork, bar);
+            }
+        }
+        Self::within(point, info.rcWork, dpi)
+    }
+
+    fn within(point: POINT, work: RECT, dpi: u32) -> Self {
+        let gap = (12 * dpi.clamp(96, 768) as i32 + 48) / 96;
+        let axis = |value: i32, lo: i32, hi: i32| {
+            let inset = gap.min((hi - lo).max(0) / 2);
+            value.clamp(lo + inset, (hi - inset).max(lo + inset))
+        };
+        let x = axis(point.x, work.left, work.right);
+        let y = axis(point.y, work.top, work.bottom);
+        let mut flags = 0;
+        if x - work.left > work.right - x {
+            flags |= TPM_RIGHTALIGN;
+        }
+        let above = y - work.top;
+        let below = work.bottom - y;
+        if above > below {
+            flags |= TPM_BOTTOMALIGN;
+        }
+        let max_height = (above.max(below) - gap).max(1) as u32;
+        Self {
+            x,
+            y,
+            dpi,
+            flags,
+            max_height,
+        }
+    }
+
+    pub(super) fn limit_height(&self, menu: isize) {
+        if self.max_height != 0 {
+            let info = MENUINFO {
+                cbSize: size_of::<MENUINFO>() as u32,
+                fMask: MIM_MAXHEIGHT,
+                cyMax: self.max_height,
+                ..Default::default()
+            };
+            // SAFETY: The caller owns this live popup until tracking ends.
+            unsafe {
+                SetMenuInfo(menu as HMENU, &info);
+            }
+        }
+    }
+}
+
+fn exclude_taskbar(work: &mut RECT, bar: RECT) {
+    if bar.right - bar.left > bar.bottom - bar.top {
+        if bar.top <= work.top && bar.bottom < work.bottom {
+            work.top = work.top.max(bar.bottom);
+        } else if bar.bottom >= work.bottom && bar.top > work.top {
+            work.bottom = work.bottom.min(bar.top);
+        }
+    } else if bar.left <= work.left && bar.right < work.right {
+        work.left = work.left.max(bar.right);
+    } else if bar.right >= work.right && bar.left > work.left {
+        work.right = work.right.min(bar.left);
+    }
+}
+
 impl Paint {
     pub(super) fn new(
         colours: Colours,
-        x: i32,
-        y: i32,
+        dpi: u32,
         entries: [(usize, &str); 10],
     ) -> Option<Rc<Self>> {
         let mut contrast = HIGHCONTRASTW {
             cbSize: size_of::<HIGHCONTRASTW>() as u32,
             ..Default::default()
         };
-        let point = POINT { x, y };
-        let (mut dpi, mut vertical) = (0, 0);
         unsafe {
             if SystemParametersInfoW(
                 SPI_GETHIGHCONTRAST,
@@ -111,10 +309,6 @@ impl Paint {
                 || contrast.dwFlags & HCF_HIGHCONTRASTON != 0
             {
                 return None;
-            }
-            let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
-            if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut vertical) != 0 {
-                dpi = GetDpiForSystem();
             }
         }
         Self::for_dpi(colours, dpi, entries).map(Rc::new)
@@ -142,11 +336,17 @@ impl Paint {
             {
                 return None;
             }
+            // Keep Windows' chosen family and honour larger accessibility fonts.
+            if metrics.lfMenuFont.lfHeight < 0 {
+                metrics.lfMenuFont.lfHeight = metrics.lfMenuFont.lfHeight.min(-px(14));
+            }
             let mut paint = Self {
                 colours,
                 font: CreateFontIndirectW(&metrics.lfMenuFont),
                 background: CreateSolidBrush(colours.popup),
-                inset: px(14),
+                inset: px(16),
+                icon_size: px(20),
+                text_inset: px(48),
                 rows: Vec::with_capacity(entries.len()),
             };
             if paint.font.is_null() || paint.background.is_null() {
@@ -158,11 +358,11 @@ impl Paint {
             }
             let old = SelectObject(dc, paint.font);
             let mut ok = !old.is_null();
-            for (id, caption) in entries {
+            for (index, (id, caption)) in entries.iter().copied().enumerate() {
                 let label: Vec<_> = caption.replace("&&", "&").encode_utf16().collect();
                 let mut size = RECT::default();
                 let (width, height) = if id == 0 {
-                    (0, px(9))
+                    (0, px(7))
                 } else {
                     ok &= DrawTextW(
                         dc,
@@ -172,14 +372,19 @@ impl Paint {
                         DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
                     ) != 0;
                     (
-                        (size.right + 2 * paint.inset).max(px(176)),
-                        px(30).max(size.bottom + px(10)),
+                        (size.right + paint.text_inset + paint.inset).max(px(210)),
+                        px(36).max(size.bottom + px(12)),
                     )
                 };
+                let padding_top = if index == 0 { px(4) } else { 0 };
+                let padding_bottom = if index + 1 == entries.len() { px(4) } else { 0 };
                 paint.rows.push(Row {
+                    padding_top,
+                    padding_bottom,
+                    icon: icon_mask(id, paint.icon_size),
                     label,
                     width: width as u32,
-                    height: height as u32,
+                    height: (height + padding_top + padding_bottom) as u32,
                 });
             }
             SelectObject(dc, old);
@@ -234,7 +439,12 @@ impl Paint {
             FillRect(dc, &area, GetStockObject(DC_BRUSH));
         };
         fill(rect, c.popup);
-        let unit = (self.inset / 7).max(1);
+        let rect = RECT {
+            top: rect.top + row.padding_top,
+            bottom: rect.bottom - row.padding_bottom,
+            ..rect
+        };
+        let unit = (self.inset / 8).max(1);
         if row.label.is_empty() {
             let y = (rect.top + rect.bottom) / 2;
             fill(
@@ -248,23 +458,24 @@ impl Paint {
             );
         } else {
             if selected {
-                let area = RECT {
-                    left: rect.left + unit * 2,
-                    right: rect.right - unit * 2,
-                    top: rect.top + 1,
-                    bottom: rect.bottom - 1,
-                };
-                fill(area, c.selection);
-                fill(
-                    RECT {
-                        right: area.left + unit,
-                        ..area
-                    },
-                    c.accent,
-                );
+                // The stock brush and pen are restored with the saved DC below.
+                unsafe {
+                    SelectObject(dc, GetStockObject(DC_BRUSH));
+                    SelectObject(dc, GetStockObject(NULL_PEN));
+                    SetDCBrushColor(dc, c.selection);
+                    RoundRect(
+                        dc,
+                        rect.left + 3 * unit,
+                        rect.top + unit,
+                        rect.right - 3 * unit,
+                        rect.bottom - unit,
+                        self.inset,
+                        self.inset,
+                    );
+                }
             }
             let mut text = RECT {
-                left: rect.left + self.inset,
+                left: rect.left + self.text_inset,
                 right: rect.right - self.inset,
                 ..rect
             };
@@ -275,6 +486,33 @@ impl Paint {
             } else {
                 c.text
             };
+            if !row.icon.is_empty() {
+                let side = self.icon_size;
+                let ink = if selected || disabled {
+                    foreground
+                } else {
+                    c.accent
+                };
+                let pixels = tint(&row.icon, ink, if selected { c.selection } else { c.popup });
+                // SAFETY: pixels is a top-down, tightly packed side x side BGRA
+                // bitmap. GDI consumes it synchronously while the buffer is live.
+                unsafe {
+                    SetDIBitsToDevice(
+                        dc,
+                        rect.left + self.inset,
+                        (rect.top + rect.bottom - side) / 2,
+                        side as u32,
+                        side as u32,
+                        0,
+                        0,
+                        0,
+                        side as u32,
+                        pixels.as_ptr().cast(),
+                        &bitmap_info(side, side),
+                        DIB_RGB_COLORS,
+                    );
+                }
+            }
             unsafe {
                 SelectObject(dc, self.font);
                 SetBkMode(dc, TRANSPARENT as i32);
@@ -331,5 +569,216 @@ pub(super) unsafe fn handle_message(message: u32, data: isize) -> bool {
     } else {
         let item = unsafe { &*(data as *const DRAWITEMSTRUCT) };
         item.CtlType == ODT_MENU && row(item.itemData).is_some_and(|r| paint.draw(r, item))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tray::{
+        TrayState,
+        native::{entries, menu_action},
+    };
+    use image::{Rgb, RgbImage};
+
+    // Render the actual owner-draw callback into a memory DC without opening
+    // a popup, adding a tray icon, or interacting with any running instance.
+    fn render(state: &TrayState, dpi: u32, hover: usize) -> RgbImage {
+        let paint = Paint::for_dpi(state.colours, dpi, entries(state)).unwrap();
+        let width = paint.rows.iter().map(|row| row.width).max().unwrap();
+        let height = paint.rows.iter().map(|row| row.height).sum::<u32>();
+        let mut bits = ptr::null_mut();
+        // SAFETY: the memory DC owns no user resources. Restore its old bitmap
+        // and copy the pixels before releasing the test DIB.
+        let image = unsafe {
+            let dc = CreateCompatibleDC(ptr::null_mut());
+            assert!(!dc.is_null());
+            let bitmap = CreateDIBSection(
+                dc,
+                &bitmap_info(width as i32, height as i32),
+                DIB_RGB_COLORS,
+                &mut bits,
+                ptr::null_mut(),
+                0,
+            );
+            assert!(!bitmap.is_null());
+            let prior = SelectObject(dc, bitmap);
+            assert!(!prior.is_null());
+            let mut top = 0;
+            for ((id, _), row) in entries(state).into_iter().zip(&paint.rows) {
+                let bottom = top + row.height as i32;
+                let mut flags = if id == hover { ODS_SELECTED } else { 0 };
+                if menu_action(id, state).is_none() {
+                    flags |= ODS_DISABLED;
+                }
+                let item = DRAWITEMSTRUCT {
+                    hDC: dc,
+                    itemState: flags,
+                    rcItem: RECT {
+                        left: 0,
+                        top,
+                        right: width as i32,
+                        bottom,
+                    },
+                    ..Default::default()
+                };
+                assert!(paint.draw(row, &item));
+                top = bottom;
+            }
+            GdiFlush();
+            let pixels = std::slice::from_raw_parts(
+                bits.cast::<[u8; 4]>(),
+                width as usize * height as usize,
+            );
+            let image = RgbImage::from_fn(width, height, |x, y| {
+                let [b, g, r, _] = pixels[(y * width + x) as usize];
+                Rgb([r, g, b])
+            });
+            SelectObject(dc, prior);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            image
+        };
+        let mut top = 0;
+        let mut seen = std::collections::HashSet::new();
+        for ((id, _), row) in entries(state).into_iter().zip(&paint.rows) {
+            if id != 0 {
+                assert!(seen.insert(&row.icon));
+                let disabled = menu_action(id, state).is_none();
+                let foreground = if disabled {
+                    paint.colours.disabled
+                } else if id == hover {
+                    paint.colours.selected_text
+                } else {
+                    paint.colours.accent
+                };
+                let [r, g, b, _] = foreground.to_le_bytes();
+                let y = top
+                    + ((row.height as i32 + row.padding_top - row.padding_bottom - paint.icon_size)
+                        / 2) as u32;
+                let icon = image::imageops::crop_imm(
+                    &image,
+                    paint.inset as u32,
+                    y,
+                    paint.icon_size as u32,
+                    paint.icon_size as u32,
+                );
+                assert!(
+                    icon.to_image().pixels().any(|p| p.0 == [r, g, b]),
+                    "missing icon for {id} at {dpi} DPI"
+                );
+            }
+            top += row.height;
+        }
+        assert_eq!(seen.len(), 7);
+        image
+    }
+
+    #[test]
+    fn menu_keeps_a_scaled_gap_above_the_taskbar_on_either_monitor() {
+        for left in [-1920, 0, 1920] {
+            for (dpi, gap) in [(96, 12), (120, 15), (144, 18), (192, 24)] {
+                let work = RECT {
+                    left,
+                    top: -200,
+                    right: left + 1920,
+                    bottom: 832,
+                };
+                let menu = Placement::within(
+                    POINT {
+                        x: left + 1919,
+                        y: 857,
+                    },
+                    work,
+                    dpi,
+                );
+                assert_eq!((menu.x, menu.y), (work.right - gap, work.bottom - gap));
+                assert_eq!(menu.flags, TPM_RIGHTALIGN | TPM_BOTTOMALIGN);
+                assert_eq!(menu.y - menu.max_height as i32, work.top + gap);
+            }
+        }
+    }
+
+    #[test]
+    fn raised_auto_hide_bars_are_excluded_once_on_all_four_edges() {
+        let screen = RECT {
+            left: 0,
+            top: 0,
+            right: 1200,
+            bottom: 800,
+        };
+        for (bar, point, expected) in [
+            (
+                RECT {
+                    bottom: 48,
+                    ..screen
+                },
+                POINT { x: 1100, y: 12 },
+                (1100, 60, TPM_RIGHTALIGN),
+            ),
+            (
+                RECT { top: 752, ..screen },
+                POINT { x: 100, y: 765 },
+                (100, 740, TPM_BOTTOMALIGN),
+            ),
+            (
+                RECT {
+                    right: 64,
+                    ..screen
+                },
+                POINT { x: 12, y: 600 },
+                (76, 600, TPM_BOTTOMALIGN),
+            ),
+            (
+                RECT {
+                    left: 1136,
+                    ..screen
+                },
+                POINT { x: 1170, y: 120 },
+                (1124, 120, TPM_RIGHTALIGN),
+            ),
+        ] {
+            let mut work = screen;
+            exclude_taskbar(&mut work, bar);
+            exclude_taskbar(&mut work, bar);
+            let menu = Placement::within(point, work, 96);
+            assert_eq!((menu.x, menu.y, menu.flags), expected);
+        }
+    }
+
+    #[test]
+    fn icons_follow_command_availability_and_theme_at_multiple_scales() {
+        for (theme, _) in crate::themes::CHOICES {
+            let colours = crate::themes::palette(theme).into();
+            for dpi in [96, 120, 144, 192] {
+                let idle = TrayState {
+                    colours,
+                    ..Default::default()
+                };
+                let active = TrayState {
+                    colours,
+                    busy: true,
+                    can_pause: true,
+                    ..Default::default()
+                };
+                let left = render(&idle, dpi, PAUSE);
+                let right = render(&active, dpi, SHOW);
+                let paused = TrayState {
+                    paused: true,
+                    ..active
+                };
+                render(&paused, dpi, RESUME);
+                if let Some(dir) = std::env::var_os("ENCBY_TRAY_PREVIEW_DIR") {
+                    let gap = dpi / 8;
+                    let mut preview =
+                        RgbImage::new(left.width() + right.width() + gap, left.height());
+                    image::imageops::replace(&mut preview, &left, 0, 0);
+                    image::imageops::replace(&mut preview, &right, (left.width() + gap).into(), 0);
+                    preview
+                        .save(std::path::Path::new(&dir).join(format!("{theme}-{dpi}.png")))
+                        .unwrap();
+                }
+            }
+        }
     }
 }

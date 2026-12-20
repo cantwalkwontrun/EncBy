@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.51/EncBy-0.20.51-setup-x64.msi"><strong>Download Windows installer</strong></a> ·
-  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.51/EncBy-0.20.51-portable-x64.zip">Portable ZIP</a> ·
-  <a href="https://github.com/cantwalkwontrun/EncBy/releases/tag/v0.20.51">Release notes</a> ·
+  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.52/EncBy-0.20.52-setup-x64.msi"><strong>Download Windows installer</strong></a> ·
+  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.52/EncBy-0.20.52-portable-x64.zip">Portable ZIP</a> ·
+  <a href="https://github.com/cantwalkwontrun/EncBy/releases/tag/v0.20.52">Release notes</a> ·
   <a href="./LICENSE">MIT licence</a>
 </p>
 
@@ -30,10 +30,10 @@ EncBy is a Windows x64 desktop app built in Rust. It uses FFmpeg and FFprobe to 
 4. Drop files or folders into **Compression**, or use **Choose Videos** or **Choose Folders**. Select a file-handling mode, then use **Analysis** to test your choices before starting the batch.
 5. Follow the active file and overall progress in the queue. Check the skipped list and review any held files when the run ends.
 
-The Windows packages are unsigned. To check your download, compare the hash from PowerShell with the matching line in [SHA256SUMS.txt](https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.51/SHA256SUMS.txt).
+The Windows packages are unsigned. To check your download, compare the hash from PowerShell with the matching line in [SHA256SUMS.txt](https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.52/SHA256SUMS.txt).
 
 ```powershell
-Get-FileHash .\EncBy-0.20.51-setup-x64.msi -Algorithm SHA256
+Get-FileHash .\EncBy-0.20.52-setup-x64.msi -Algorithm SHA256
 ```
 
 ## Compression
@@ -110,13 +110,23 @@ Close the previous version before upgrading. On first launch, EncBy copies and v
 
 Use a newer MSI to upgrade an MSI installation. Remove it through **Windows Settings → Apps → Installed apps**. Settings and job storage are retained. The **Install a Copy** option in EncBy creates a manual copy with optional shortcuts.
 
+### Updates from GitHub
+
+Starting with 0.20.52, the per-user Windows installer supports automatic updates. If you use 0.20.51, upgrade once with a newer MSI to get this option. Portable and manually copied builds can still check for releases and open the download page.
+
+- In **App Settings → About**, enable **Automatically download and install updates**. This is off by default. EncBy checks the latest stable release on GitHub at launch and every 24 hours while running.
+- To update just once, leave that setting off, choose **Check for Updates**, then **Download and Install on Exit**. You can cancel before exiting.
+- Let work finish and use **Exit**. Closing to the notification area leaves EncBy running. Installation waits for a clean exit with no other installed instance open. EncBy never forces a restart. Open it again normally and check **About** for the result.
+
+EncBy caches the x64 installer under `%LOCALAPPDATA%\EncBy\updates`. It checks the expected asset name, size and SHA-256 digest, then verifies the hash again and checks the MSI product, upgrade code and version before installation. The MSI is unsigned. Both the download and its checksum come from the same GitHub release, so automatic updates rely on the security of that repository.
+
 ## Settings, accessibility and privacy
 
 Search **App Settings** to find a control, or search **Settings Guide** for explanations and examples. Choose a theme, keyboard shortcuts, completion sound, startup behaviour and notification-area preferences. Collapse the sidebar and queue for more preview space.
 
 **Turn Off Displays** counts down before turning the screens off. Processing continues. **Shut down when done** is a separate queue option. Leave it off if you want to review results on this PC.
 
-Encoding and repair run locally. Optional subtitle searches contact your configured provider. **Check for Updates** contacts GitHub on request and offers a release link. Installing missing tools can also require network access. Review logs and reports for file paths and personal information before sharing them.
+Encoding and repair run locally. Optional subtitle searches contact your configured provider. Update checks contact GitHub on request or when you enable automatic updates. Installing missing tools can also require network access. Review logs and reports for file paths and personal information before sharing them.
 
 ## Build from source
 
@@ -125,7 +135,7 @@ Use a Windows x64 developer shell with Rust MSVC, Cargo, Rustfmt, Clippy, the Wi
 ```powershell
 git clone https://github.com/cantwalkwontrun/EncBy.git
 Set-Location EncBy
-git switch --detach v0.20.51
+git switch --detach v0.20.52
 .\Build.ps1 -Check
 cargo test --locked
 .\Build.ps1

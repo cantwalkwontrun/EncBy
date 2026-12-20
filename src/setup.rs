@@ -357,6 +357,22 @@ fn hash_reader(reader: &mut impl Read) -> Result<String> {
     }
     hash.finish()
 }
+/// Publish only the verified file written through the owned temporary handle.
+pub(crate) fn stage_installer(
+    path: &Path,
+    digest: &str,
+    write: impl FnOnce(&mut fs::File) -> Result<()>,
+) -> Result<()> {
+    let mut temp = TemporaryFile::create(path.with_extension(format!("{}.partial", stamp())))?;
+    write(temp.writer())?;
+    temp.flush()?;
+    std::io::Seek::rewind(temp.writer()).map_err(|e| error("Read downloaded installer", e))?;
+    if !hash_reader(temp.writer())?.eq_ignore_ascii_case(digest) {
+        return Err("The installer failed SHA-256 verification. It will not be installed.".into());
+    }
+    temp.publish(path, false)
+}
+
 pub(crate) fn file_hash(path: &Path) -> Result<String> {
     ordinary_file(path)?;
     let mut file = fs::File::open(path).map_err(|e| error("Open app for verification", e))?;

@@ -188,8 +188,12 @@ impl Section {
             Zoom => "scale interface size magnification 100% reset larger smaller",
             Accessibility => "keys",
             SubtitleProviders => "subtitles opensubtitles custom provider",
-            Setup => "tools setup first run welcome wizard updates github version",
-            About => "encby version build licence license credits third party notices",
+            Setup => {
+                "tools setup first run welcome wizard automatic updates github download version"
+            }
+            About => {
+                "encby version build licence license credits third party notices automatic updates github"
+            }
         }
     }
 

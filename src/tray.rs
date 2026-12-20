@@ -303,13 +303,13 @@ mod native {
     const NIF_ICON: u32 = 2;
     const NIF_TIP: u32 = 4;
     const NIF_SHOWTIP: u32 = 0x80;
-    const SHOW: usize = 1001;
-    const SETTINGS: usize = 1002;
-    const PAUSE: usize = 1003;
-    const RESUME: usize = 1004;
-    const STOP: usize = 1005;
-    const REPORTS: usize = 1006;
-    const EXIT: usize = 1007;
+    pub(super) const SHOW: usize = 1001;
+    pub(super) const SETTINGS: usize = 1002;
+    pub(super) const PAUSE: usize = 1003;
+    pub(super) const RESUME: usize = 1004;
+    pub(super) const STOP: usize = 1005;
+    pub(super) const REPORTS: usize = 1006;
+    pub(super) const EXIT: usize = 1007;
     static NEXT_CLASS: AtomicU32 = AtomicU32::new(1);
 
     type Handle = isize;
@@ -781,8 +781,9 @@ mod native {
         if point.x == -1 && point.y == -1 && unsafe { GetCursorPos(&mut point) } == 0 {
             return Err(error("Cannot position the notification-area menu"));
         }
+        let placement = menu::Placement::at(point.x, point.y);
         let mut menu = create_menu(state)?;
-        if let Some(paint) = menu::Paint::new(state.colours, point.x, point.y, entries(state)) {
+        if let Some(paint) = menu::Paint::new(state.colours, placement.dpi, entries(state)) {
             if paint.attach(menu.0) {
                 menu.1 = Some(paint);
             } else {
@@ -790,6 +791,7 @@ mod native {
                 menu = create_menu(state)?;
             }
         }
+        placement.limit_height(menu.0);
         unsafe {
             SetForegroundWindow(window);
         }
@@ -799,9 +801,9 @@ mod native {
         let selected = menu::during_popup(menu.1.clone(), || unsafe {
             TrackPopupMenu(
                 menu.0,
-                0x100 | 0x80 | 0x02,
-                point.x,
-                point.y,
+                0x100 | 0x80 | 0x02 | placement.flags,
+                placement.x,
+                placement.y,
                 0,
                 window,
                 ptr::null(),
@@ -840,7 +842,7 @@ mod native {
         }
     }
 
-    fn entries(state: &TrayState) -> [(usize, &'static str); 10] {
+    pub(super) fn entries(state: &TrayState) -> [(usize, &'static str); 10] {
         let (pause_label, stop_label) = match (state.pause_mode, state.pause_pending) {
             (PauseMode::Queue, _) => ("Pause Queue", "Stop Queue"),
             (PauseMode::CurrentVideo, false) => ("Stop After Current Video", "Stop && Restore"),
@@ -890,7 +892,7 @@ mod native {
         Ok(menu)
     }
 
-    fn menu_action(id: usize, state: &TrayState) -> Option<TrayAction> {
+    pub(super) fn menu_action(id: usize, state: &TrayState) -> Option<TrayAction> {
         match id {
             SHOW => Some(TrayAction::ShowApp),
             SETTINGS => Some(TrayAction::Settings),
