@@ -1,6 +1,7 @@
 // Language: en-GB
 //! Stable GitHub releases. Only an opted-in Windows Installer copy can apply
 //! an update. A completed download is handed off at a clean application exit.
+mod dialog;
 use crate::themes::Checkbox;
 use eframe::egui;
 use reqwest::blocking::Client;
@@ -28,6 +29,7 @@ type Result<T> = std::result::Result<T, String>;
 #[derive(serde::Deserialize)]
 struct Release {
     tag_name: String,
+    body: Option<String>,
     draft: bool,
     prerelease: bool,
     #[serde(default)]
@@ -75,9 +77,21 @@ impl Release {
 }
 
 #[derive(Debug, PartialEq, Clone)]
+struct News {
+    tag: String,
+    notes: String,
+}
+
+impl News {
+    fn url(&self) -> String {
+        format!("{RELEASES}/tag/{}", self.tag)
+    }
+}
+
+#[derive(Debug, PartialEq, Clone)]
 enum Status {
-    Available(String, Option<Package>),
-    Ready(Package),
+    Available(News, Option<Package>),
+    Ready(News, Package),
     Current,
     Newer,
     Unpublished,
@@ -102,7 +116,13 @@ fn interpret(code: u16, body: &[u8], installed: &str) -> Result<Status> {
     Ok(match latest.cmp(&current) {
         std::cmp::Ordering::Greater => {
             let package = release.package();
-            Status::Available(release.tag_name, package)
+            Status::Available(
+                News {
+                    tag: release.tag_name,
+                    notes: dialog::summary(release.body.as_deref().unwrap_or_default()),
+                },
+                package,
+            )
         }
         std::cmp::Ordering::Equal => Status::Current,
         std::cmp::Ordering::Less => Status::Newer,
@@ -333,6 +353,7 @@ pub(crate) struct Checker {
     next: Option<Instant>,
     last_install: Option<String>,
     manual_install: bool,
+    prompt: bool,
 }
 impl Checker {
     pub(crate) fn enable(&mut self, session: Session) {
@@ -354,15 +375,17 @@ impl Checker {
             pending.cancel.store(true, Ordering::Relaxed);
         }
         self.manual_install = false;
+        self.prompt = false;
         self.result = None;
         self.next = Some(Instant::now() + INTERVAL);
     }
 
-    fn start(&mut self, ctx: &egui::Context, automatic: bool, package: Option<Package>) {
+    fn start(&mut self, ctx: &egui::Context, automatic: bool, package: Option<(News, Package)>) {
         if self.pending.is_some() {
             return;
         }
         self.next = Some(Instant::now() + INTERVAL);
+        self.prompt = false;
         self.manual_install = package.is_some();
         let folder = self
             .session
@@ -379,17 +402,17 @@ impl Checker {
             .spawn(move || {
                 let result = (|| {
                     let client = client()?;
-                    let status = if let Some(pkg) = package {
-                        Status::Available(String::new(), Some(pkg))
+                    let status = if let Some((news, pkg)) = package {
+                        Status::Available(news, Some(pkg))
                     } else {
                         check(&client, VERSION)?
                     };
-                    if let (Some(dir), Status::Available(_, Some(pkg))) = (folder, &status) {
+                    if let (Some(dir), Status::Available(news, Some(pkg))) = (folder, &status) {
                         if flag.load(Ordering::Relaxed) {
                             return Err("Cancelled.".into());
                         }
                         download(&client, pkg, &dir, &flag)?;
-                        return Ok(Status::Ready(pkg.clone()));
+                        return Ok(Status::Ready(news.clone(), pkg.clone()));
                     }
                     Ok(status)
                 })();
@@ -414,11 +437,17 @@ impl Checker {
                 result => {
                     self.result =
                         Some(result.unwrap_or_else(|_| Err("Update check interrupted.".into())));
+                    self.prompt = matches!(
+                        &self.result,
+                        Some(Ok(Status::Ready(..) | Status::Available(..)))
+                    );
                     self.pending = None;
                 }
             }
         }
-        if self.session.is_some() && automatic && !matches!(self.result, Some(Ok(Status::Ready(_))))
+        if self.session.is_some()
+            && automatic
+            && !matches!(self.result, Some(Ok(Status::Ready(..))))
         {
             if let Some(next) = self.next.filter(|t| *t > Instant::now()) {
                 ctx.request_repaint_after(next.saturating_duration_since(Instant::now()));
@@ -430,11 +459,49 @@ impl Checker {
 
     fn ready_to_install(&self, automatic: bool) -> Option<(&Path, &Package)> {
         match (&self.session, &self.result) {
-            (Some(session), Some(Ok(Status::Ready(pkg)))) if automatic || self.manual_install => {
+            (Some(session), Some(Ok(Status::Ready(_, pkg))))
+                if automatic || self.manual_install =>
+            {
                 Some((&session.folder, pkg))
             }
             _ => None,
         }
+    }
+
+    pub(crate) fn prompt_pending(&self) -> bool {
+        self.prompt
+    }
+
+    /// Return true only for an explicit request to exit for a verified update.
+    pub(crate) fn show_prompt(&mut self, ctx: &egui::Context, automatic: bool) -> bool {
+        if !self.prompt || dialog::blocked(ctx) {
+            return false;
+        }
+        let (news, action) = match &self.result {
+            Some(Ok(Status::Ready(news, _))) if self.ready_to_install(automatic).is_some() => {
+                (news, dialog::Action::Install)
+            }
+            Some(Ok(Status::Available(news, Some(_)))) if self.session.is_some() => {
+                (news, dialog::Action::Download)
+            }
+            Some(Ok(Status::Available(news, _))) => (news, dialog::Action::Release),
+            _ => return false,
+        };
+        let Some(choice) = dialog::show(ctx, news, action) else {
+            return false;
+        };
+        self.prompt = false;
+        match choice {
+            dialog::Action::Install => return action == dialog::Action::Install,
+            dialog::Action::Download => {
+                if let Some(Ok(Status::Available(news, Some(pkg)))) = &self.result {
+                    self.start(ctx, false, Some((news.clone(), pkg.clone())));
+                }
+            }
+            dialog::Action::Release => ctx.open_url(egui::OpenUrl::new_tab(news.url())),
+            dialog::Action::Later => {}
+        }
+        false
     }
 
     pub(crate) fn on_exit(&mut self, automatic: bool) {
@@ -486,8 +553,11 @@ impl Checker {
             }
             return;
         }
-        if let Some(Ok(Status::Ready(pkg))) = &self.result {
+        if let Some(Ok(Status::Ready(_, pkg))) = &self.result {
             ui.label(format!("{} verified. Exit EncBy to install.", pkg.file));
+            if ui.button("What's new").clicked() {
+                self.prompt = true;
+            }
             if ui.button("Cancel Update").clicked() {
                 self.cancel();
             }
@@ -498,15 +568,15 @@ impl Checker {
         }
         let Some(result) = &self.result else { return };
         match result {
-            Ok(Status::Available(tag, package)) => {
-                ui.hyperlink_to(
-                    format!("EncBy {tag} on GitHub"),
-                    format!("{RELEASES}/tag/{tag}"),
-                );
+            Ok(Status::Available(news, package)) => {
+                if ui.button("What's new").clicked() {
+                    self.prompt = true;
+                }
+                ui.hyperlink_to(format!("EncBy {} on GitHub", news.tag), news.url());
                 if self.session.is_some() {
                     if let Some(pkg) = package {
                         if ui.button("Download and Install on Exit").clicked() {
-                            self.start(ui.ctx(), false, Some(pkg.clone()));
+                            self.start(ui.ctx(), false, Some((news.clone(), pkg.clone())));
                         }
                     } else {
                         ui.label("No verifiable Windows installer is available for this release.");
@@ -522,7 +592,7 @@ impl Checker {
             Ok(Status::Unpublished) => {
                 ui.label("No public release is available yet.");
             }
-            Ok(Status::Ready(_)) => {}
+            Ok(Status::Ready(..)) => {}
             Err(error) => {
                 ui.colored_label(ui.visuals().warn_fg_color, error);
                 ui.hyperlink_to("View releases", RELEASES);
@@ -552,7 +622,16 @@ mod tests {
     #[test]
     fn stable_versions_compare_numerically() {
         for (tag, expect) in [
-            ("v0.20.100", Status::Available("v0.20.100".into(), None)),
+            (
+                "v0.20.100",
+                Status::Available(
+                    News {
+                        tag: "v0.20.100".into(),
+                        notes: String::new(),
+                    },
+                    None,
+                ),
+            ),
             ("0.20.51", Status::Current),
             ("v0.20.9", Status::Newer),
         ] {
@@ -709,7 +788,13 @@ mod tests {
         assert!(checker.pending.is_none());
         checker.result = Some(Ok(Status::Current));
         assert!(checker.ready_to_install(true).is_none());
-        checker.result = Some(Ok(Status::Ready(available(&example()).unwrap())));
+        checker.result = Some(Ok(Status::Ready(
+            News {
+                tag: "v1.2.3".into(),
+                notes: String::new(),
+            },
+            available(&example()).unwrap(),
+        )));
         assert!(checker.ready_to_install(false).is_none());
         assert!(checker.ready_to_install(true).is_some());
         checker.manual_install = true;
@@ -727,9 +812,102 @@ mod tests {
         checker.cancel();
         assert!(cancel.load(Ordering::Relaxed));
         assert!(
-            tx.send(Ok(Status::Ready(available(&example()).unwrap())))
-                .is_err()
+            tx.send(Ok(Status::Ready(
+                News {
+                    tag: "v1.2.3".into(),
+                    notes: String::new()
+                },
+                available(&example()).unwrap()
+            )))
+            .is_err()
         );
+        drop(checker);
+        fs::remove_file(lock).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn ready_dialog_dismissal_preserves_the_verified_update_and_install_requires_a_click() {
+        let dir = std::env::temp_dir().join(format!("encby-update-prompt-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let lock = dir.join("sessions.lock");
+        let mut checker = Checker::default();
+        checker.enable(Session {
+            _guard: File::create(&lock).unwrap(),
+            folder: dir.clone(),
+        });
+        let mut release = example();
+        release["body"] = serde_json::json!(
+            "## What's new\n- **Tray menu** Rounded corners.\n## Upgrading\nWindows setup"
+        );
+        let Status::Available(news, Some(pkg)) =
+            interpret(200, &serde_json::to_vec(&release).unwrap(), "0.20.51").unwrap()
+        else {
+            panic!("missing offer")
+        };
+        assert_eq!(news.notes, "Tray menu Rounded corners.");
+        let (tx, rx) = mpsc::channel();
+        checker.pending = Some(Pending {
+            rx,
+            cancel: Arc::new(AtomicBool::new(false)),
+            automatic: true,
+        });
+        tx.send(Ok(Status::Ready(news, pkg))).unwrap();
+        let ctx = egui::Context::default();
+        checker.poll(&ctx, true);
+        assert!(checker.prompt);
+        let frame = |checker: &mut Checker, events: Vec<egui::Event>| {
+            let mut exit = false;
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(720., 520.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    exit |= checker.show_prompt(ctx, true);
+                },
+            );
+            exit
+        };
+        for _ in 0..3 {
+            assert!(!frame(&mut checker, vec![]));
+        }
+        let escape = egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert!(!frame(&mut checker, vec![escape]));
+        assert!(!checker.prompt);
+        assert!(checker.ready_to_install(true).is_some());
+        for (index, exit) in [(1, false), (0, true)] {
+            checker.prompt = true;
+            for _ in 0..3 {
+                assert!(!frame(&mut checker, vec![]));
+            }
+            let pos = ctx
+                .data(|d| d.get_temp::<[egui::Rect; 2]>(egui::Id::new("news-controls")))
+                .unwrap()[index]
+                .center();
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            assert!(!frame(
+                &mut checker,
+                vec![egui::Event::PointerMoved(pos), button(true)]
+            ));
+            assert_eq!(frame(&mut checker, vec![button(false)]), exit);
+            assert!(!checker.prompt);
+        }
         drop(checker);
         fs::remove_file(lock).unwrap();
         fs::remove_dir(dir).unwrap();

@@ -83,7 +83,7 @@ fn section(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::
     ui.add_space(10.0);
 }
 
-fn brand_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+pub(crate) fn brand_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     let id = egui::Id::new("about-brand-icon");
     if let Some(texture) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id)) {
         return Some(texture);

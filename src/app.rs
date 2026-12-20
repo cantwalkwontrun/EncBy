@@ -7539,16 +7539,8 @@ impl CompressionApp {
         }
     }
 
-    fn navigation_shortcut(&mut self, ctx: &egui::Context, action: crate::accessibility::Action) {
-        if self.theme_editor.pending()
-            || self.theme_close_prompt
-            || (self.comparison_fullscreen && egui::Popup::is_any_open(ctx))
-        {
-            return;
-        }
-        use crate::accessibility::Action as Shortcut;
-        // Modal close/recovery flows retain focus and cannot be hidden by navigation.
-        if self.close_dialog
+    fn priority_dialog_pending(&self) -> bool {
+        self.close_dialog
             || self.media_close_dialog
             || self.setup_close_dialog
             || self.media_save_error.is_some()
@@ -7557,6 +7549,16 @@ impl CompressionApp {
             || self.watched_folders.modal_pending()
             || self.health.replacement_pending()
             || self.pending_batch_clear.is_some()
+            || self.theme_close_prompt
+            || self.theme_editor.pending()
+    }
+
+    fn navigation_shortcut(&mut self, ctx: &egui::Context, action: crate::accessibility::Action) {
+        use crate::accessibility::Action as Shortcut;
+        // Modal close/recovery flows retain focus and cannot be hidden by navigation.
+        if self.priority_dialog_pending()
+            || (self.updates.prompt_pending() && ctx.memory(|m| m.top_modal_layer().is_some()))
+            || (self.comparison_fullscreen && egui::Popup::is_any_open(ctx))
         {
             return;
         }
@@ -13643,6 +13645,23 @@ impl eframe::App for CompressionApp {
                     }
                 }
             }
+        }
+        // Defer the update prompt while another operation or decision needs focus.
+        // Exit through the same save and close guards as the tray's Exit command.
+        if self.updates.prompt_pending()
+            && !self.is_busy()
+            && self.comparison_player.is_idle()
+            && !self.force_exit
+            && !ctx.input(|input| input.viewport().close_requested())
+            && !self.priority_dialog_pending()
+            && self.welcome.is_none()
+            && self
+                .updates
+                .show_prompt(ctx, self.app_preferences.automatic_updates)
+        {
+            self.force_exit = true;
+            self.comparison_after_stop = None;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         self.collect_table_preferences(ctx);
         self.save_preferences(false);

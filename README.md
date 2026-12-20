@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.52/EncBy-0.20.52-setup-x64.msi"><strong>Download Windows installer</strong></a> ·
-  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.52/EncBy-0.20.52-portable-x64.zip">Portable ZIP</a> ·
-  <a href="https://github.com/cantwalkwontrun/EncBy/releases/tag/v0.20.52">Release notes</a> ·
+  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.53/EncBy-0.20.53-setup-x64.msi"><strong>Download Windows installer</strong></a> ·
+  <a href="https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.53/EncBy-0.20.53-portable-x64.zip">Portable ZIP</a> ·
+  <a href="https://github.com/cantwalkwontrun/EncBy/releases/tag/v0.20.53">Release notes</a> ·
   <a href="./LICENSE">MIT licence</a>
 </p>
 
@@ -30,10 +30,10 @@ EncBy is a Windows x64 desktop app built in Rust. It uses FFmpeg and FFprobe to 
 4. Drop files or folders into **Compression**, or use **Choose Videos** or **Choose Folders**. Select a file-handling mode, then use **Analysis** to test your choices before starting the batch.
 5. Follow the active file and overall progress in the queue. Check the skipped list and review any held files when the run ends.
 
-The Windows packages are unsigned. To check your download, compare the hash from PowerShell with the matching line in [SHA256SUMS.txt](https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.52/SHA256SUMS.txt).
+The Windows packages are unsigned. To check your download, compare the hash from PowerShell with the matching line in [SHA256SUMS.txt](https://github.com/cantwalkwontrun/EncBy/releases/download/v0.20.53/SHA256SUMS.txt).
 
 ```powershell
-Get-FileHash .\EncBy-0.20.52-setup-x64.msi -Algorithm SHA256
+Get-FileHash .\EncBy-0.20.53-setup-x64.msi -Algorithm SHA256
 ```
 
 ## Compression
@@ -116,6 +116,7 @@ Starting with 0.20.52, the per-user Windows installer supports automatic updates
 
 - In **App Settings → About**, enable **Automatically download and install updates**. This is off by default. EncBy checks the latest stable release on GitHub at launch and every 24 hours while running.
 - To update just once, leave that setting off, choose **Check for Updates**, then **Download and Install on Exit**. You can cancel before exiting.
+- From 0.20.53, **What’s new** compares your version with the available release and shows a summary when EncBy is idle. Choose **Download update** to fetch a manual update. Once verified, choose **Install update** to close EncBy and install it, or **Later** to leave it scheduled for your next normal exit. You can reopen the summary or cancel a scheduled update in **App Settings → About**.
 - Let work finish and use **Exit**. Closing to the notification area leaves EncBy running. Installation waits for a clean exit with no other installed instance open. EncBy never forces a restart. Open it again normally and check **About** for the result.
 
 EncBy caches the x64 installer under `%LOCALAPPDATA%\EncBy\updates`. It checks the expected asset name, size and SHA-256 digest, then verifies the hash again and checks the MSI product, upgrade code and version before installation. The MSI is unsigned. Both the download and its checksum come from the same GitHub release, so automatic updates rely on the security of that repository.
@@ -135,7 +136,7 @@ Use a Windows x64 developer shell with Rust MSVC, Cargo, Rustfmt, Clippy, the Wi
 ```powershell
 git clone https://github.com/cantwalkwontrun/EncBy.git
 Set-Location EncBy
-git switch --detach v0.20.52
+git switch --detach v0.20.53
 .\Build.ps1 -Check
 cargo test --locked
 .\Build.ps1
