@@ -199,7 +199,7 @@ pub(super) struct Placement {
 
 impl Placement {
     pub(super) fn at(x: i32, y: i32) -> Self {
-        let point = POINT { x, y };
+        let mut point = POINT { x, y };
         let mut info = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()
@@ -221,17 +221,10 @@ impl Placement {
                     max_height: 0,
                 };
             }
-            // An auto-hidden taskbar can overlap rcWork while it is raised.
-            let window = GetAncestor(WindowFromPoint(point), GA_ROOT);
-            let mut name = [0u16; 64];
-            let len = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
-            let mut bar = RECT::default();
-            if matches!(
-                String::from_utf16_lossy(&name[..len as usize]).as_str(),
-                "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-            ) && GetWindowRect(window, &mut bar) != 0
-            {
-                exclude_taskbar(&mut info.rcWork, bar);
+            // Tray icons in Explorer's overflow panel report a point above
+            // the bar. Keep the position along the bar, not the panel's height.
+            if let Some(bar) = taskbar_rect(monitor) {
+                anchor_to_taskbar(&mut point, &mut info.rcWork, bar);
             }
         }
         Self::within(point, info.rcWork, dpi)
@@ -281,17 +274,49 @@ impl Placement {
     }
 }
 
-fn exclude_taskbar(work: &mut RECT, bar: RECT) {
+fn taskbar_rect(monitor: HMONITOR) -> Option<RECT> {
+    use windows_sys::core::w;
+    for class in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
+        let mut window = ptr::null_mut();
+        // SAFETY: Both class names are static, null-terminated strings. All
+        // window handles are borrowed and the output rectangle is local.
+        unsafe {
+            loop {
+                window = FindWindowExW(ptr::null_mut(), window, class, ptr::null());
+                if window.is_null() {
+                    break;
+                }
+                let mut bar = RECT::default();
+                if MonitorFromWindow(window, MONITOR_DEFAULTTONULL) == monitor
+                    && GetWindowRect(window, &mut bar) != 0
+                    && bar.right > bar.left
+                    && bar.bottom > bar.top
+                {
+                    return Some(bar);
+                }
+            }
+        }
+    }
+    None
+}
+
+// A raised auto-hide bar can overlap the work area. Reserve it once, then
+// let Placement::within apply the same physical gap for all four edges.
+fn anchor_to_taskbar(point: &mut POINT, work: &mut RECT, bar: RECT) {
     if bar.right - bar.left > bar.bottom - bar.top {
         if bar.top <= work.top && bar.bottom < work.bottom {
             work.top = work.top.max(bar.bottom);
+            point.y = work.top;
         } else if bar.bottom >= work.bottom && bar.top > work.top {
             work.bottom = work.bottom.min(bar.top);
+            point.y = work.bottom;
         }
     } else if bar.left <= work.left && bar.right < work.right {
         work.left = work.left.max(bar.right);
+        point.x = work.left;
     } else if bar.right >= work.right && bar.left > work.left {
         work.right = work.right.min(bar.left);
+        point.x = work.right;
     }
 }
 
@@ -785,6 +810,37 @@ mod tests {
     }
 
     #[test]
+    fn overflow_panel_height_never_adds_to_the_taskbar_gap() {
+        for left in [-2560, 0, 2560] {
+            for dpi in [96, 120, 144, 192, 288] {
+                let bar = RECT {
+                    left,
+                    top: 1392,
+                    right: left + 2560,
+                    bottom: 1440,
+                };
+                for offset in [18, -48, -134, -250, -800] {
+                    let mut point = POINT {
+                        x: left + 2370,
+                        y: bar.top + offset,
+                    };
+                    let mut work = RECT {
+                        left,
+                        top: 0,
+                        right: bar.right,
+                        bottom: bar.top,
+                    };
+                    anchor_to_taskbar(&mut point, &mut work, bar);
+                    let menu = Placement::within(point, work, dpi);
+                    assert_eq!(menu.x, left + 2370);
+                    assert_eq!(bar.top - menu.y, 10);
+                    assert_eq!(menu.flags, TPM_BOTTOMALIGN | TPM_RIGHTALIGN);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn raised_auto_hide_bars_are_excluded_once_on_all_four_edges() {
         let screen = RECT {
             left: 0,
@@ -792,7 +848,7 @@ mod tests {
             right: 1200,
             bottom: 800,
         };
-        for (bar, point, expected) in [
+        for (bar, mut point, expected) in [
             (
                 RECT {
                     bottom: 48,
@@ -824,8 +880,8 @@ mod tests {
             ),
         ] {
             let mut work = screen;
-            exclude_taskbar(&mut work, bar);
-            exclude_taskbar(&mut work, bar);
+            anchor_to_taskbar(&mut point, &mut work, bar);
+            anchor_to_taskbar(&mut point, &mut work, bar);
             let menu = Placement::within(point, work, 96);
             assert_eq!((menu.x, menu.y, menu.flags), expected);
         }
